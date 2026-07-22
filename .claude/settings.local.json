@@ -1,0 +1,43 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//Volumes/Develop/Repos/APP/SAFARI/safari_skrr/lib/**)",
+      "Read(//Volumes/Develop/Repos/APP/SAFARI/safari_skrr/safari_drive/**)",
+      "Bash(find /Volumes/Develop/Repos/Arduino/safari_linetrace_opt -type f | sort)",
+      "Bash(flutter analyze *)",
+      "Bash(arduino-cli version *)",
+      "Bash(arduino-cli core *)",
+      "Bash(arduino-cli compile *)",
+      "Bash(arduino-cli board *)",
+      "Bash(cp openroad_firmware.ino /tmp/openroad_firmware.ino.bak)",
+      "Bash(python3 -)",
+      "Bash(cp /tmp/openroad_firmware.ino.bak /Volumes/Develop/Repos/APP/openroad/firmware/openroad_firmware/openroad_firmware.ino)",
+      "Bash(rm /tmp/openroad_firmware.ino.bak)",
+      "Bash(dart format *)",
+      "Bash(find \"/Volumes/Develop/Repos/Arduino/esp32_smart_ticker\" -type f -not -path '*/.git/*' | sort)",
+      "Bash(grep -n \"include\\\\|Wire.begin\\\\|display.begin\\\\|0x3C\\\\|0x3c\\\\|SCREEN_WIDTH\\\\|SCREEN_HEIGHT\\\\|OLED_RESET\\\\|Adafruit_SSD1306 display\" \"/Users/bigjam/Library/Mobile Documents/com~apple~CloudDocs/Work/DORO/교육자료/Arduino ESP32 & OLED 128*64/3주차/Examples_GraphicsTest/Examples_GraphicsTest.ino\" | head -30)",
+      "Bash(arduino-cli lib *)",
+      "Bash(find / -maxdepth 6 -iname \"Adafruit_GFX_Library\")",
+      "Read(//Users/bigjam/Documents/Arduino/libraries/**)",
+      "Read(//Users/bigjam/Library/Arduino15/**)",
+      "Bash(arduino-cli cache *)",
+      "Bash(rm -rf /Users/bigjam/Library/Caches/arduino/sketches/6E9BB725A42E53E7806B84FE538F6461)",
+      "Bash(arduino-cli config *)",
+      "Bash(mkdir -p *)",
+      "Bash(arduino-cli upload *)",
+      "Bash(timeout 8 arduino-cli monitor -p /dev/cu.usbserial-210 -c baudrate=115200)",
+      "Bash(python3 -c \"import serial; print\\(serial.__version__\\)\")",
+      "Bash(python3 -c \"import bleak; print\\(bleak.__version__\\)\")",
+      "Bash(pip3 install *)",
+      "Bash(ls -lt ~/Library/Logs/DiagnosticReports/ 2>/dev/null | head -5 *)",
+      "Bash(flutter devices *)",
+      "Bash(flutter run *)",
+      "Bash(tee /tmp/openroad_flutter_run.log)",
+      "Bash(echo \"started in background, pid $!\")",
+      "Bash(ls -la \"/Volumes/Develop/Repos/PROJECT/OpenRoad\" 2>&1)",
+      "Bash(nc -w 8 192.168.35.52 23)",
+      "Bash(nc -v -w 3 192.168.35.52 23)",
+      "Bash(flutter pub *)"
+    ]
+  }
+}
