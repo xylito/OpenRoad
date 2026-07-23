@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.openroad.openroad_app"
+    namespace = "com.doroland.openroad"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -21,7 +21,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.openroad.openroad_app"
+        applicationId = "com.doroland.openroad"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

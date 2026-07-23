@@ -8,7 +8,7 @@
 PRODUCT_NAME = openroad_app
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = com.openroad.openroadApp
+PRODUCT_BUNDLE_IDENTIFIER = com.doroland.openroad
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 com.openroad. All rights reserved.

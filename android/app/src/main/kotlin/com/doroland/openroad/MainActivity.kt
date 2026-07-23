@@ -1,4 +1,4 @@
-package com.openroad.openroad_app
+package com.doroland.openroad
 
 import io.flutter.embedding.android.FlutterActivity
 
