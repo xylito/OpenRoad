@@ -200,8 +200,10 @@ class _CameraTrackingViewState extends ConsumerState<CameraTrackingView> {
           InputImageRotationValue.fromRawValue(sensorOrientation) ??
           InputImageRotation.rotation0deg;
       final InputImageFormat format =
-          InputImageFormatValue.fromRawValue(image.format.raw) ??
-          InputImageFormat.nv21;
+          defaultTargetPlatform == TargetPlatform.android
+              ? InputImageFormat.nv21
+              : (InputImageFormatValue.fromRawValue(image.format.raw) ??
+                  InputImageFormat.nv21);
 
       // Convert planes to bytes
       final WriteBuffer allBytes = WriteBuffer();
