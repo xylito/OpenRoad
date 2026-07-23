@@ -121,7 +121,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final List<Permission> permissions = [];
     if (defaultTargetPlatform == TargetPlatform.android) {
       permissions.addAll([
-        Permission.bluetooth,
         Permission.bluetoothScan,
         Permission.bluetoothConnect,
         Permission.location,
