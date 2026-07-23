@@ -17,11 +17,17 @@
 BLECharacteristic *pTxChar;
 bool bleDeviceConnected = false;
 String currentControlMode = "MANUAL";
+int avoidanceThreshold = 30;
+String avoidanceBehavior = "Random";
+bool ledLeft = false;
+bool ledRight = false;
 
 // openroad_firmware.ino 에 정의된 모터/LED 제어 함수
 void setMotorSpeed(int left, int right);
 void setLeds(bool leftOn, bool rightOn);
 void sendTelemetry(const String &line); // 아래에서 정의되지만, 콜백 클래스에서 먼저 사용하므로 전방 선언
+void broadcastState(); // 전방 선언
+extern void updateOled(); // oled_display.h 에 정의됨
 extern float lastOtaDurationSec; // openroad_firmware.ino 에 정의됨, 가장 최근 OTA 소요 시간(초)
 
 class OpenRoadServerCallbacks : public BLEServerCallbacks {
@@ -32,6 +38,7 @@ class OpenRoadServerCallbacks : public BLEServerCallbacks {
     if (lastOtaDurationSec > 0) {
       sendTelemetry("OTA:LAST:" + String(lastOtaDurationSec, 2));
     }
+    broadcastState();
   }
   void onDisconnect(BLEServer* pServer) override {
     bleDeviceConnected = false;
@@ -63,16 +70,29 @@ class OpenRoadRxCallbacks : public BLECharacteristicCallbacks {
       payload.trim();
       int spaceIdx = payload.indexOf(' ');
       if (spaceIdx > 0) {
-        bool leftOn = payload.substring(0, spaceIdx).toInt() != 0;
-        bool rightOn = payload.substring(spaceIdx + 1).toInt() != 0;
-        Serial.printf("|BLE| |LED|  %4d %4d\n", leftOn ? 1 : 0, rightOn ? 1 : 0);
-        setLeds(leftOn, rightOn);
+        ledLeft = payload.substring(0, spaceIdx).toInt() != 0;
+        ledRight = payload.substring(spaceIdx + 1).toInt() != 0;
+        Serial.printf("|BLE| |LED|  %4d %4d\n", ledLeft ? 1 : 0, ledRight ? 1 : 0);
+        setLeds(ledLeft, ledRight);
+        broadcastState();
       }
     } else if (value.startsWith("|MODE|")) {
       String payload = value.substring(6);
       payload.trim();
       currentControlMode = payload;
       Serial.printf("|BLE| |MODE| %s\n", currentControlMode.c_str());
+      updateOled();
+      broadcastState();
+    } else if (value.startsWith("|AVOID|")) {
+      String payload = value.substring(7);
+      payload.trim();
+      int spaceIdx = payload.indexOf(' ');
+      if (spaceIdx > 0) {
+        avoidanceThreshold = payload.substring(0, spaceIdx).toInt();
+        avoidanceBehavior = payload.substring(spaceIdx + 1);
+        Serial.printf("|BLE| |AVOID| %d %s\n", avoidanceThreshold, avoidanceBehavior.c_str());
+        broadcastState();
+      }
     } else {
       Serial.printf("|BLE| %s\n", value.c_str());
     }
@@ -116,6 +136,10 @@ void sendBleTelemetry(const String &line) {
 void sendTelemetry(const String &line) {
   Serial.println(line);
   sendBleTelemetry(line);
+}
+
+void broadcastState() {
+  sendTelemetry("STATE:" + currentControlMode + "," + String(avoidanceThreshold) + "," + avoidanceBehavior + "," + (ledLeft ? "1" : "0") + "," + (ledRight ? "1" : "0"));
 }
 
 #endif

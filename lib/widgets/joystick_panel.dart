@@ -33,7 +33,6 @@ class _JoystickPanelState extends ConsumerState<JoystickPanel> {
 
   // 키보드 조종 (WASD / 방향키, safari_skrr와 동일한 키 배치)
   final FocusNode _focusNode = FocusNode();
-  final Set<LogicalKeyboardKey> _pressedKeys = {};
   static final _forwardKeys = {
     LogicalKeyboardKey.arrowUp,
     LogicalKeyboardKey.keyW,
@@ -66,6 +65,13 @@ class _JoystickPanelState extends ConsumerState<JoystickPanel> {
       if (telemetry.otaActive) return;
 
       final controlState = ref.read(controlProvider);
+      
+      // If YOLO tracking or Tilt control is active, those modules send their own BLE packets.
+      // Skip sending joystick commands to avoid overriding YOLO/Tilt movements with 0 0.
+      if (controlState.yoloTrackingEnabled || controlState.tiltControlEnabled) {
+        return;
+      }
+
       if (controlState.autoDriveEnabled) {
         _runAutoDriveLogic(telemetry.distance, controlState.thresholdDistance, controlState.avoidanceBehavior);
       }
@@ -142,14 +148,16 @@ class _JoystickPanelState extends ConsumerState<JoystickPanel> {
   }
 
   // 눌려있는 키 조합으로 조이스틱과 동일한 아케이드 믹싱을 계산
-  void _updateMotorsFromKeys(bool tiltActive, bool autoActive) {
-    if (tiltActive || autoActive) return; // Ignore keys in sensor modes
+  void _updateMotorsFromKeys(bool tiltActive, bool autoActive, bool yoloActive) {
+    if (tiltActive || autoActive || yoloActive) return; // Ignore keys in sensor modes
     double y = 0;
     double x = 0;
-    if (_pressedKeys.any(_forwardKeys.contains)) y += 1;
-    if (_pressedKeys.any(_backwardKeys.contains)) y -= 1;
-    if (_pressedKeys.any(_rightKeys.contains)) x += 1;
-    if (_pressedKeys.any(_leftKeys.contains)) x -= 1;
+
+    final keys = HardwareKeyboard.instance.logicalKeysPressed;
+    if (_forwardKeys.any((k) => keys.contains(k))) y += 1;
+    if (_backwardKeys.any((k) => keys.contains(k))) y -= 1;
+    if (_rightKeys.any((k) => keys.contains(k))) x += 1;
+    if (_leftKeys.any((k) => keys.contains(k))) x -= 1;
 
     final left = y + x;
     final right = y - x;
@@ -160,25 +168,49 @@ class _JoystickPanelState extends ConsumerState<JoystickPanel> {
     });
   }
 
-  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event, bool tiltActive, bool autoActive) {
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event, ControlState controlState) {
+    // Mode toggles and LED toggles on KeyDown
+    if (event is KeyDownEvent) {
+      if (event.logicalKey == LogicalKeyboardKey.digit1) {
+        ref.read(controlProvider.notifier).toggleTiltControl();
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.digit2) {
+        ref.read(controlProvider.notifier).toggleAutoDrive();
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.digit3) {
+        ref.read(controlProvider.notifier).toggleYoloTracking();
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.comma) {
+        _toggleLed('left');
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.period) {
+        _toggleLed('right');
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.space) {
+        _emergencyStop();
+        return KeyEventResult.handled;
+      }
+    }
+
     if (!_movementKeys.contains(event.logicalKey)) {
       return KeyEventResult.ignored;
     }
 
-    if (event is KeyDownEvent) {
-      _pressedKeys.add(event.logicalKey);
-      _updateMotorsFromKeys(tiltActive, autoActive);
-      return KeyEventResult.handled;
-    } else if (event is KeyUpEvent) {
-      _pressedKeys.remove(event.logicalKey);
-      _updateMotorsFromKeys(tiltActive, autoActive);
+    // Rely on global HardwareKeyboard state. Trigger update on any key activity.
+    if (event is KeyDownEvent || event is KeyUpEvent) {
+      _updateMotorsFromKeys(controlState.tiltControlEnabled, controlState.autoDriveEnabled, controlState.yoloTrackingEnabled);
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
   }
 
-  void _onJoystickMove(StickDragDetails details, bool tiltActive, bool autoActive) {
-    if (tiltActive || autoActive) return; // Ignore touch moves in sensor modes
+  void _onJoystickMove(StickDragDetails details, bool tiltActive, bool autoActive, bool yoloActive) {
+    if (tiltActive || autoActive || yoloActive) return; // Ignore touch moves in sensor modes
     double y = -details.y;
     double x = details.x;
 
@@ -286,122 +318,135 @@ class _JoystickPanelState extends ConsumerState<JoystickPanel> {
       }
     });
 
-    return Focus(
-      focusNode: _focusNode,
-      autofocus: true,
-      onKeyEvent: (node, event) => _handleKeyEvent(node, event, controlState.tiltControlEnabled, controlState.autoDriveEnabled),
-      child: IgnorePointer(
-        ignoring: otaActive,
-        child: Opacity(
-          opacity: otaActive ? 0.3 : 1.0,
-          child: Container(
-            padding: const EdgeInsets.all(15),
-            decoration: BoxDecoration(
-              color: const Color(0xFF161B22),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0xFF30363D)),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    _buildButton(
-                      label: '⛔ 정지',
-                      isStop: true,
-                      onPressed: _emergencyStop,
-                    ),
-                    const SizedBox(width: 8),
-                    _buildButton(
-                      label: '◀ 좌 LED',
-                      isStop: false,
-                      isActive: _ledLeft,
-                      onPressed: () => _toggleLed('left'),
-                    ),
-                    const SizedBox(width: 8),
-                    _buildButton(
-                      label: '우 LED ▶',
-                      isStop: false,
-                      isActive: _ledRight,
-                      onPressed: () => _toggleLed('right'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                Center(
-                  child: Container(
-                    width: 180,
-                    height: 180,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: const Color(0xFF30363D), width: 2),
-                      gradient: const RadialGradient(
-                        colors: [Color(0x1458A6FF), Colors.transparent],
-                        radius: 0.7,
+    return GestureDetector(
+      onTap: () {
+        _focusNode.requestFocus();
+      },
+      child: Focus(
+        focusNode: _focusNode,
+        autofocus: true,
+        onFocusChange: (hasFocus) {
+          if (!hasFocus) {
+            _onJoystickStop();
+          }
+        },
+        onKeyEvent: (node, event) => _handleKeyEvent(node, event, controlState),
+        child: IgnorePointer(
+          ignoring: otaActive,
+          child: Opacity(
+            opacity: otaActive ? 0.3 : 1.0,
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 480),
+              padding: const EdgeInsets.all(15),
+              decoration: BoxDecoration(
+                color: const Color(0xFF161B22),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFF30363D)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      _buildButton(
+                        label: '⛔ 정지',
+                        isStop: true,
+                        onPressed: _emergencyStop,
                       ),
-                    ),
-                    child: IgnorePointer(
-                      ignoring: controlState.tiltControlEnabled || controlState.autoDriveEnabled,
-                      child: Opacity(
-                        opacity: (controlState.tiltControlEnabled || controlState.autoDriveEnabled) ? 0.3 : 1.0,
-                        child: Joystick(
-                          listener: (details) => _onJoystickMove(details, controlState.tiltControlEnabled, controlState.autoDriveEnabled),
-                          onStickDragEnd: _onJoystickStop,
-                          mode: JoystickMode.all,
-                          base: Container(
-                            decoration: const BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Colors.transparent,
-                            ),
-                          ),
-                          stick: Container(
-                            width: 54,
-                            height: 54,
-                            decoration: const BoxDecoration(
-                              shape: BoxShape.circle,
-                              gradient: LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: [Color(0xFF1F6FEB), Color(0xFF58A6FF)],
+                      const SizedBox(width: 8),
+                      _buildButton(
+                        label: '◀ 좌 LED',
+                        isStop: false,
+                        isActive: _ledLeft,
+                        onPressed: () => _toggleLed('left'),
+                      ),
+                      const SizedBox(width: 8),
+                      _buildButton(
+                        label: '우 LED ▶',
+                        isStop: false,
+                        isActive: _ledRight,
+                        onPressed: () => _toggleLed('right'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  Center(
+                    child: Container(
+                      width: 180,
+                      height: 180,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: const Color(0xFF30363D), width: 2),
+                        gradient: const RadialGradient(
+                          colors: [Color(0x1458A6FF), Colors.transparent],
+                          radius: 0.7,
+                        ),
+                      ),
+                      child: IgnorePointer(
+                        ignoring: controlState.tiltControlEnabled || controlState.autoDriveEnabled || controlState.yoloTrackingEnabled,
+                        child: Opacity(
+                          opacity: (controlState.tiltControlEnabled || controlState.autoDriveEnabled || controlState.yoloTrackingEnabled) ? 0.3 : 1.0,
+                          child: Joystick(
+                            listener: (details) => _onJoystickMove(details, controlState.tiltControlEnabled, controlState.autoDriveEnabled, controlState.yoloTrackingEnabled),
+                            onStickDragEnd: _onJoystickStop,
+                            mode: JoystickMode.all,
+                            base: Container(
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.transparent,
                               ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Color(0x661F6FEB),
-                                  blurRadius: 16,
-                                  offset: Offset(0, 4),
+                            ),
+                            stick: Container(
+                              width: 54,
+                              height: 54,
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [Color(0xFF1F6FEB), Color(0xFF58A6FF)],
                                 ),
-                              ],
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Color(0x661F6FEB),
+                                    blurRadius: 16,
+                                    offset: Offset(0, 4),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'L: $_motorL    R: $_motorR',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontFamily: 'Courier',
-                    fontSize: 13,
+                  const SizedBox(height: 16),
+                  Text(
+                    'L: $_motorL    R: $_motorR',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontFamily: 'Courier',
+                      fontSize: 13,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  controlState.tiltControlEnabled
-                      ? '기기를 앞/뒤/좌/우로 기울여 조종하세요'
-                      : (controlState.autoDriveEnabled
-                          ? '자율 주행 중... (임계치: ${controlState.thresholdDistance} cm / ${controlState.avoidanceBehavior})'
-                          : 'WASD / 방향키 조종 · Space 정지'),
-                  style: const TextStyle(
-                    color: Color(0xFF8B949E),
-                    fontSize: 11,
+                  const SizedBox(height: 12),
+                  Text(
+                    controlState.tiltControlEnabled
+                        ? '기기를 앞/뒤/좌/우로 기울여 조종하세요'
+                        : (controlState.autoDriveEnabled
+                            ? '자율 주행 중... (임계치: ${controlState.thresholdDistance} cm / ${controlState.avoidanceBehavior})'
+                            : (controlState.yoloTrackingEnabled
+                                ? 'AI 인물 추종 중... (인물 타겟 영역: ${(controlState.yoloTargetArea * 100).toInt()}%)'
+                                : 'WASD / 방향키 조종 · Space 정지')),
+                    style: const TextStyle(
+                      color: Color(0xFF8B949E),
+                      fontSize: 11,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

@@ -78,7 +78,7 @@ const char dashboard_html[] PROGMEM = R"rawhtml(
 
   <div class="container">
     <header>
-      <h1>🚗 Park Jaemin Dashboard</h1>
+      <h1>🚗 OpenRoad Dashboard</h1>
       <div style="display: flex; align-items: center; gap: 8px;">
         <span id="ota-badge" style="display: none; background-color: #21262d; border: 1px solid #30363d; color: #8b949e; padding: 4px 10px; border-radius: 12px; font-size: 12px; font-weight: bold;"></span>
         <span class="status-badge" id="conn-status">CONNECTING</span>
@@ -89,7 +89,7 @@ const char dashboard_html[] PROGMEM = R"rawhtml(
       <div class="card">
         <div class="card-title">Current Action</div>
         <div style="text-align: center; margin: 15px 0; display: flex; align-items: center; justify-content: center; height: 100px;">
-          <img id="car-img" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjkwIiBoZWlnaHQ9IjkwIj48ZyBmaWxsPSIjNThhNmZmIj48cmVjdCB4PSIyMCIgeT0iOCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjQ4IiByeD0iNiIvPjxyZWN0IHg9IjE0IiB5PSIxNiIgd2lkdGg9IjYiIGhlaWdodD0iMTIiIHJ4PSIyIi8+PHJlY3QgeD0iNDQiIHk9IjE2IiB3aWR0aD0iNiIgaGVpZ2h0PSIxMiIgcng9IjIiLz48cmVjdCB4PSIxNCIgeT0iMzYiIHdpZHRoPSI2IiBoZWlnaHQ9IjEyIiByeD0iMiIvPjxyZWN0IHg9IjQ0IiB5PSIzNiIgd2lkdGg9IjYiIGhlaWdodD0iMTIiIHJ4PSIyIi8+PC9nPjxyZWN0IHg9IjI0IiB5PSIxNCIgd2lkdGg9IjE2IiBoZWlnaHQ9IjEwIiByeD0iMiIgZmlsbD0iIzBlMTExNyIvPjwvc3ZnPg==" style="max-width: 100%; max-height: 100%; object-fit: contain; transition: transform 0.3s ease, opacity 0.3s ease; opacity: 0.5;" />
+          <img id="car-img" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjkwIiBoZWlnaHQ9IjkwIj48ZyBmaWxsPSIjNThhNmZmIj48cmVjdCB4PSIyMCIgeT0iOCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjQ4IiByeD0iNiIvPjxyZWN0IHg9IjE0IiB5PSIxNiIgd2lkdGg9IjYiIGhlaWdodD0iMTIiIHJ4PSIyIi8+PHJlY3QgeD0iNDQgd清洁yPSIxNiIgd2lkdGg9IjYiIGhlaWdodD0iMTIiIHJ4PSIyIi8+PHJlY3QgeD0iMTQiIHk9IjM2IiB3aWR0aD0iYiIgaGVpZ2h0PSIxMiIgcng9IjIiLz48cmVjdCB4PSI0NCIgeT0iMzYiIHdpZHRoPSI2IiBoZWlnaHQ9IjEyIiByeD0iMiIvPjwvZz48cmVjdCB4PSIyNCIgeT0iMTQiIHdpZHRoPSIxNiIgaGVpZ2h0PSIxMCIgcng9IjIiIGZpbGw9IiMwZTExMTciLz48L3N2Zz4=" style="max-width: 100%; max-height: 100%; object-fit: contain; transition: transform 0.3s ease, opacity 0.3s ease; opacity: 0.5;" />
         </div>
         <div class="action-val" id="action-text">WAITING</div>
       </div>
@@ -111,6 +111,62 @@ const char dashboard_html[] PROGMEM = R"rawhtml(
             <div class="sensor-bar"><div class="sensor-fill" id="bar-R" style="height: 0%"></div></div>
             <span class="sensor-num" id="val-R">0</span>
           </div>
+        </div>
+      </div>
+
+      <!-- Remote Mode & Settings Card (Syncs with Mobile App) -->
+      <div class="card" style="grid-column: span 2;">
+        <div class="card-title">⚙️ 원격 모드 및 조종 설정 (Remote Mode & Sync)</div>
+        <div style="display: flex; flex-wrap: wrap; gap: 15px; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+          <!-- Mode Selectors -->
+          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+            <button class="btn" id="mode-MANUAL" onclick="setMode('MANUAL')">MANUAL</button>
+            <button class="btn" id="mode-TILT" onclick="setMode('TILT')">📱 기울기 조종</button>
+            <button class="btn" id="mode-AUTO" onclick="setMode('AUTO')">🤖 자율주행</button>
+            <button class="btn" id="mode-YOLO" onclick="setMode('YOLO')">📷 YOLO 추종</button>
+          </div>
+          <!-- Target Link Status -->
+          <div id="device-link-alert" style="color: #ff7b72; font-weight: bold; font-size: 13px; display: none; padding: 4px 8px; border: 1px solid #ff7b72; border-radius: 6px; background-color: rgba(255,123,114,0.05);">
+            ⚠️ 센서/YOLO 연동 기기: [스마트폰/BLE]
+          </div>
+        </div>
+        <div style="height: 1px; background-color: #21262d; margin: 10px 0;"></div>
+        
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px;">
+          <!-- Obstacle Settings -->
+          <div>
+            <div style="font-size: 12px; color: #8b949e; margin-bottom: 8px; font-weight: bold;">🤖 회피 주행 설정</div>
+            <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 8px;">
+              <span style="font-size: 12px; width: 60px;">감지 거리:</span>
+              <input type="range" id="avoid-dist-slider" min="10" max="100" step="5" style="flex: 1; accent-color: #58a6ff;" onchange="updateAvoidSettings()">
+              <span id="avoid-dist-val" style="font-size: 12px; font-weight: bold; color: #58a6ff; width: 45px; text-align: right;">30cm</span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <span style="font-size: 12px; width: 60px;">회피 동작:</span>
+              <select id="avoid-behavior-select" style="background: #21262d; color: white; border: 1px solid #30363d; padding: 4px 8px; border-radius: 4px; font-size: 12px; flex: 1;" onchange="updateAvoidSettings()">
+                <option value="Reverse">후진 (Reverse)</option>
+                <option value="Left">좌회전 (Turn Left)</option>
+                <option value="Right">우회전 (Turn Right)</option>
+                <option value="Random">무작위 (Random)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Camera stream panel -->
+          <div>
+            <div style="font-size: 12px; color: #8b949e; margin-bottom: 8px; font-weight: bold;">📷 스마트폰 YOLO 실시간 비디오 (Wi-Fi 스트림)</div>
+            <div style="display: flex; gap: 8px; margin-bottom: 6px;">
+              <input type="text" id="phone-ip-input" placeholder="스마트폰 IP:포트 (예: 192.168.1.15:8080)" style="flex: 1; background: #21262d; border: 1px solid #30363d; border-radius: 4px; padding: 6px; color: white; font-size: 12px;">
+              <button class="btn" onclick="connectCameraStream()">연동</button>
+            </div>
+            <div style="font-size: 10px; color: #8b949e;">* 스마트폰 앱의 YOLO 모드를 켜고 스마트폰 로컬 스트리밍 포트를 입력하세요.</div>
+          </div>
+        </div>
+
+        <!-- MJPEG Camera Stream Output Container -->
+        <div id="mjpeg-container" style="display: none; margin-top: 15px; border: 1px solid #30363d; border-radius: 8px; overflow: hidden; background-color: #010409; text-align: center; position: relative;">
+          <img id="mjpeg-stream" style="max-width: 100%; height: 260px; object-fit: contain; background-color: black;" />
+          <button class="btn" style="position: absolute; top: 10px; right: 10px; padding: 4px 8px; background: rgba(0,0,0,0.7); border-color: #da3637; color: white;" onclick="closeCameraStream()">❌ 끄기</button>
         </div>
       </div>
     </div>
@@ -171,6 +227,7 @@ const char dashboard_html[] PROGMEM = R"rawhtml(
 
     let allLogs = [];
     let autoScroll = true, showTimestamp = false;
+    let currentMode = "MANUAL";
 
     const btnAutoScroll = document.getElementById("btn-autoscroll");
     const btnTimestamp = document.getElementById("btn-timestamp");
@@ -240,6 +297,7 @@ const char dashboard_html[] PROGMEM = R"rawhtml(
 
         // OTA 상태 메시지 (보드가 sendTelemetry로 보냄)
         if (data.startsWith("OTA:")) { handleOta(data.substring(4)); return; }
+        if (data.startsWith("STATE:")) { handleState(data.substring(6)); return; }
 
         const rawLine = getTimestamp() + " " + data;
         allLogs.push(rawLine);
@@ -285,6 +343,91 @@ const char dashboard_html[] PROGMEM = R"rawhtml(
           otaBadge.style.color = "#8b949e";
         }
       }
+    }
+
+    // STATE:mode,threshold,behavior,ledL,ledR 동기화 수신 처리
+    function handleState(payload) {
+      const parts = payload.split(",");
+      if (parts.length < 5) return;
+      currentMode = parts[0].trim();
+      const threshold = parseInt(parts[1]);
+      const behavior = parts[2].trim();
+      const ledL = parseInt(parts[3]) !== 0;
+      const ledR = parseInt(parts[4]) !== 0;
+
+      // 1. 모드 버튼 활성 스타일 업데이트
+      ["MANUAL", "TILT", "AUTO", "YOLO"].forEach(m => {
+        const btn = document.getElementById("mode-" + m);
+        if (btn) {
+          if (m === currentMode) {
+            btn.style.backgroundColor = "#1f6feb";
+            btn.style.borderColor = "#58a6ff";
+            btn.style.color = "#fff";
+          } else {
+            btn.style.backgroundColor = "#21262d";
+            btn.style.borderColor = "#30363d";
+            btn.style.color = "#c9d1d9";
+          }
+        }
+      });
+
+      // 2. 센서 연동 경고 문구 분기 노출 (TILT 또는 YOLO 모드일 때만 활성화)
+      const devAlert = document.getElementById("device-link-alert");
+      if (currentMode === "TILT" || currentMode === "YOLO") {
+        devAlert.style.display = "inline-block";
+      } else {
+        devAlert.style.display = "none";
+      }
+
+      // 3. 수동 제어 차단 잠금 처리 (MANUAL 모드가 아니면 조이스틱/키보드 비활성화)
+      const ctrlPanel = document.getElementById("control-panel");
+      if (currentMode === "MANUAL") {
+        ctrlPanel.classList.remove("ui-disabled");
+      } else {
+        ctrlPanel.classList.add("ui-disabled");
+        // 모터를 바로 정지상태로 UI 갱신
+        motorL = 0; motorR = 0;
+        updateSpeedDisplay();
+      }
+
+      // 4. 회피 값 UI 동기화
+      document.getElementById("avoid-dist-slider").value = threshold;
+      document.getElementById("avoid-dist-val").textContent = threshold + "cm";
+      document.getElementById("avoid-behavior-select").value = behavior;
+
+      // 5. LED 버튼 UI 동기화
+      ledLeft = ledL ? 1 : 0;
+      ledRight = ledR ? 1 : 0;
+      document.getElementById("btnLedL").classList.toggle("on", ledL);
+      document.getElementById("btnLedR").classList.toggle("on", ledR);
+    }
+
+    // ---------- HTTP 상태 전송 ----------
+    function setMode(modeVal) {
+      fetch("/mode?val=" + modeVal).catch(() => {});
+    }
+
+    function updateAvoidSettings() {
+      const dist = document.getElementById("avoid-dist-slider").value;
+      const behavior = document.getElementById("avoid-behavior-select").value;
+      fetch("/avoid?t=" + dist + "&b=" + behavior).catch(() => {});
+    }
+
+    // 스마트폰 YOLO 비디오 스트림 연동
+    function connectCameraStream() {
+      const ip = document.getElementById("phone-ip-input").value.trim();
+      if (!ip) return;
+      let url = ip;
+      if (!url.startsWith("http://") && !url.startsWith("https://")) {
+        url = "http://" + url;
+      }
+      document.getElementById("mjpeg-stream").src = url;
+      document.getElementById("mjpeg-container").style.display = "block";
+    }
+
+    function closeCameraStream() {
+      document.getElementById("mjpeg-stream").src = "";
+      document.getElementById("mjpeg-container").style.display = "none";
     }
 
     // "|RAW| dist rpmL rpmR | action" 파싱
@@ -358,8 +501,10 @@ const char dashboard_html[] PROGMEM = R"rawhtml(
     function sendMove(l, r) { fetch("/move?l=" + l + "&r=" + r).catch(() => {}); }
     function sendLed(l, r) { fetch("/led?l=" + l + "&r=" + r).catch(() => {}); }
     function updateSpeedDisplay() { document.getElementById("speedL").textContent = motorL; document.getElementById("speedR").textContent = motorR; }
+    
+    // 조이스틱/키 조작 송신 주기 루프
     setInterval(() => {
-      if (otaState !== "uploading") {
+      if (otaState !== "uploading" && currentMode === "MANUAL") {
         computeMotorFromKeys();
         if (motorL !== lastSentL || motorR !== lastSentR) {
           sendMove(motorL, motorR);
@@ -413,10 +558,10 @@ const char dashboard_html[] PROGMEM = R"rawhtml(
       motorR = Math.max(-255, Math.min(255, Math.round((py - px) * 255)));
     }
     function resetJoystick() { joystickKnob.style.left = "50%"; joystickKnob.style.top = "50%"; joystickActive = false; motorL = 0; motorR = 0; updateSpeedDisplay(); }
-    joystickZone.addEventListener("mousedown", (e) => { joystickActive = true; handleJoystickMove(e.clientX, e.clientY); });
+    joystickZone.addEventListener("mousedown", (e) => { if (currentMode !== "MANUAL") return; joystickActive = true; handleJoystickMove(e.clientX, e.clientY); });
     document.addEventListener("mousemove", (e) => { if (joystickActive) handleJoystickMove(e.clientX, e.clientY); });
     document.addEventListener("mouseup", () => { if (joystickActive) resetJoystick(); });
-    joystickZone.addEventListener("touchstart", (e) => { e.preventDefault(); joystickActive = true; const t = e.touches[0]; handleJoystickMove(t.clientX, t.clientY); }, { passive: false });
+    joystickZone.addEventListener("touchstart", (e) => { if (currentMode !== "MANUAL") return; e.preventDefault(); joystickActive = true; const t = e.touches[0]; handleJoystickMove(t.clientX, t.clientY); }, { passive: false });
     document.addEventListener("touchmove", (e) => { if (!joystickActive) return; e.preventDefault(); const t = e.touches[0]; handleJoystickMove(t.clientX, t.clientY); }, { passive: false });
     document.addEventListener("touchend", () => { if (joystickActive) resetJoystick(); });
 

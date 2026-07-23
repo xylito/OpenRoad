@@ -25,6 +25,15 @@ int queryParamInt(const String &query, const String &key) {
   return val.toInt();
 }
 
+String queryParamString(const String &query, const String &key) {
+  int idx = query.indexOf(key + "=");
+  if (idx < 0) return "";
+  idx += key.length() + 1;
+  int end = query.indexOf('&', idx);
+  String val = (end < 0) ? query.substring(idx) : query.substring(idx, end);
+  return val;
+}
+
 // 끊어진 SSE/Telnet 클라이언트 소켓을 사전 회수하여 OTA용 소켓 풀 확보
 void cleanupDeadClients() {
   for (int i = 0; i < 4; i++) {
@@ -45,7 +54,9 @@ void handleWebServer() {
     boolean isGetRoot = false;
     boolean isMove = false;
     boolean isLed = false;
-    String moveQuery, ledQuery;
+    boolean isMode = false;
+    boolean isAvoid = false;
+    String moveQuery, ledQuery, modeQuery, avoidQuery;
 
     // 모터 제어 루프 방해 방지를 위해 헤더 파싱에 최대 15ms 타임아웃 적용
     unsigned long parsingStart = millis();
@@ -64,6 +75,16 @@ void handleWebServer() {
             int qStart = currentLine.indexOf('?') + 1;
             int qEnd = currentLine.indexOf(' ', qStart);
             ledQuery = currentLine.substring(qStart, qEnd);
+          } else if (currentLine.indexOf("GET /mode?") >= 0) {
+            isMode = true;
+            int qStart = currentLine.indexOf('?') + 1;
+            int qEnd = currentLine.indexOf(' ', qStart);
+            modeQuery = currentLine.substring(qStart, qEnd);
+          } else if (currentLine.indexOf("GET /avoid?") >= 0) {
+            isAvoid = true;
+            int qStart = currentLine.indexOf('?') + 1;
+            int qEnd = currentLine.indexOf(' ', qStart);
+            avoidQuery = currentLine.substring(qStart, qEnd);
           } else if (currentLine.indexOf("GET /events") >= 0) {
             isGetEvents = true;
           } else if (currentLine.indexOf("GET / ") >= 0) {
@@ -90,9 +111,52 @@ void handleWebServer() {
       client.stop();
     } else if (isLed) {
       // 웹 대시보드 LED 토글: /led?l={0,1}&r={0,1}
-      bool leftOn = queryParamInt(ledQuery, "l") != 0;
-      bool rightOn = queryParamInt(ledQuery, "r") != 0;
-      setLeds(leftOn, rightOn);
+      extern bool ledLeft;
+      extern bool ledRight;
+      extern void broadcastState();
+      ledLeft = queryParamInt(ledQuery, "l") != 0;
+      ledRight = queryParamInt(ledQuery, "r") != 0;
+      setLeds(ledLeft, ledRight);
+      broadcastState();
+      client.println("HTTP/1.1 200 OK");
+      client.println("Content-Type: text/plain");
+      client.println("Access-Control-Allow-Origin: *");
+      client.println("Connection: close");
+      client.println();
+      client.println("ok");
+      client.stop();
+    } else if (isMode) {
+      // 웹 대시보드 모드 전환: /mode?val={MANUAL,TILT,AUTO,YOLO}
+      extern String currentControlMode;
+      extern void broadcastState();
+      extern void updateOled();
+      String modeVal = queryParamString(modeQuery, "val");
+      if (modeVal.length() > 0) {
+        currentControlMode = modeVal;
+        updateOled();
+        broadcastState();
+      }
+      client.println("HTTP/1.1 200 OK");
+      client.println("Content-Type: text/plain");
+      client.println("Access-Control-Allow-Origin: *");
+      client.println("Connection: close");
+      client.println();
+      client.println("ok");
+      client.stop();
+    } else if (isAvoid) {
+      // 웹 대시보드 회피 설정: /avoid?t={threshold}&b={behavior}
+      extern int avoidanceThreshold;
+      extern String avoidanceBehavior;
+      extern void broadcastState();
+      int tVal = queryParamInt(avoidQuery, "t");
+      String bVal = queryParamString(avoidQuery, "b");
+      if (tVal > 0) {
+        avoidanceThreshold = tVal;
+      }
+      if (bVal.length() > 0) {
+        avoidanceBehavior = bVal;
+      }
+      broadcastState();
       client.println("HTTP/1.1 200 OK");
       client.println("Content-Type: text/plain");
       client.println("Access-Control-Allow-Origin: *");
@@ -126,6 +190,8 @@ void handleWebServer() {
         sseClients[0] = client;
         Serial.println("SSE slots full. Overwrote client slot 0.");
       }
+      extern void broadcastState();
+      broadcastState();
     } else if (isGetRoot) {
       client.println("HTTP/1.1 200 OK");
       client.println("Content-Type: text/html; charset=utf-8");

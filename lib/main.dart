@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'providers/robot_provider.dart';
 import 'widgets/joystick_panel.dart';
 import 'widgets/telemetry_dashboard.dart';
+import 'widgets/camera_tracking_view.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(const ProviderScope(child: OpenRoadApp()));
 }
 
@@ -49,6 +52,30 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   void initState() {
     super.initState();
     _requestPermissions();
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(systemLogsProvider.notifier).addLog("Ready for Bluetooth connection.");
+
+      ref.listenManual(connectionStateProvider, (previous, next) {
+        if (next.hasValue) {
+          final stateName = next.value.toString().split('.').last;
+          ref.read(systemLogsProvider.notifier).addLog("Bluetooth status changed to: $stateName");
+        }
+      });
+      ref.listenManual(controlProvider, (previous, next) {
+        if (previous != null) {
+          if (next.tiltControlEnabled != previous.tiltControlEnabled) {
+            ref.read(systemLogsProvider.notifier).addLog("Mode: ${next.tiltControlEnabled ? 'TILT ON' : 'TILT OFF'}");
+          }
+          if (next.autoDriveEnabled != previous.autoDriveEnabled) {
+            ref.read(systemLogsProvider.notifier).addLog("Mode: ${next.autoDriveEnabled ? 'AUTO ON' : 'AUTO OFF'}");
+          }
+          if (next.yoloTrackingEnabled != previous.yoloTrackingEnabled) {
+            ref.read(systemLogsProvider.notifier).addLog("Mode: ${next.yoloTrackingEnabled ? 'AI ON' : 'AI OFF'}");
+          }
+        }
+      });
+    });
   }
 
   Future<void> _requestPermissions() async {
@@ -61,12 +88,22 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       return;
     }
 
-    Map<Permission, PermissionStatus> statuses = await [
-      Permission.bluetooth,
-      Permission.bluetoothScan,
-      Permission.bluetoothConnect,
-      Permission.location,
-    ].request();
+    final List<Permission> permissions = [];
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      permissions.addAll([
+        Permission.bluetooth,
+        Permission.bluetoothScan,
+        Permission.bluetoothConnect,
+        Permission.location,
+      ]);
+    } else if (defaultTargetPlatform == TargetPlatform.iOS) {
+      permissions.addAll([
+        Permission.bluetooth,
+        Permission.location,
+      ]);
+    }
+
+    Map<Permission, PermissionStatus> statuses = await permissions.request();
 
     setState(() {
       _permissionsGranted = statuses.values.every((status) => status.isGranted);
@@ -197,6 +234,23 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       constraints: const BoxConstraints(),
                       padding: EdgeInsets.zero,
                     )
+                  else if (telemetry.otaActive)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF161B22),
+                        border: Border.all(color: const Color(0xFFD29922)),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        '${telemetry.otaPercent}%',
+                        style: const TextStyle(
+                          color: Color(0xFFD29922),
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    )
                   else
                     IconButton(
                       icon: const Icon(Icons.bluetooth, color: Color(0xFF58A6FF), size: 20),
@@ -237,6 +291,22 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                           onPressed: _requestPermissions,
                           child: const Text('Grant Permissions'),
                         ),
+                        const SizedBox(height: 12),
+                        TextButton(
+                          onPressed: () {
+                            setState(() {
+                              _permissionsGranted = true;
+                            });
+                          },
+                          child: const Text(
+                            'Skip & Enter Dashboard (Bypass)',
+                            style: TextStyle(
+                              color: Color(0xFF58A6FF),
+                              fontWeight: FontWeight.bold,
+                              decoration: TextDecoration.underline,
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   )
@@ -249,7 +319,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                               Expanded(
                                 flex: 5,
                                 child: isConnected
-                                    ? const JoystickPanel()
+                                    ? Column(
+                                        children: [
+                                          const CameraTrackingView(),
+                                          const SizedBox(height: 16),
+                                          const JoystickPanel(),
+                                        ],
+                                      )
                                     : const _PlaceholderPanel(
                                         message:
                                             'Connect to the robot using the Bluetooth icon above to begin control.',
@@ -258,13 +334,23 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                               const SizedBox(width: 16),
                               Expanded(
                                 flex: 6,
-                                child: const TelemetryDashboard(),
+                                child: Column(
+                                  children: [
+                                    const TelemetryDashboard(),
+                                    const SizedBox(height: 16),
+                                    _buildLogConsole(),
+                                    const SizedBox(height: 16),
+                                    const ControlButtonsGrid(),
+                                  ],
+                                ),
                               ),
                             ],
                           )
                         : Column(
                             children: [
                               if (isConnected) ...[
+                                const CameraTrackingView(),
+                                const SizedBox(height: 16),
                                 const JoystickPanel(),
                                 const SizedBox(height: 16),
                               ] else ...[
@@ -275,6 +361,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                 const SizedBox(height: 16),
                               ],
                               const TelemetryDashboard(),
+                              const SizedBox(height: 16),
+                              _buildLogConsole(),
+                              const SizedBox(height: 16),
+                              const ControlButtonsGrid(),
                             ],
                           ),
                   ),
@@ -370,6 +460,106 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLogConsole() {
+    final logs = ref.watch(systemLogsProvider);
+    return Container(
+      width: double.infinity,
+      height: 200,
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: const Color(0xFF161B22),
+        border: Border.all(color: const Color(0xFF30363D)),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.terminal, color: Color(0xFF8B949E), size: 16),
+              const SizedBox(width: 8),
+              const Text(
+                'SYSTEM LOG CONSOLE',
+                style: TextStyle(
+                  color: Color(0xFF8B949E),
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 0.5,
+                ),
+              ),
+              const Spacer(),
+              GestureDetector(
+                onTap: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  final text = logs.join('\n');
+                  await Clipboard.setData(ClipboardData(text: text));
+                  messenger.showSnackBar(
+                    const SnackBar(
+                      content: Text('Logs copied to clipboard!'),
+                      duration: Duration(seconds: 1),
+                      backgroundColor: Color(0xFF161B22),
+                    ),
+                  );
+                },
+                child: const Text(
+                  'Copy',
+                  style: TextStyle(
+                    color: Color(0xFF58A6FF),
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 16),
+              GestureDetector(
+                onTap: () {
+                  ref.read(systemLogsProvider.notifier).clear();
+                },
+                child: const Text(
+                  'Clear',
+                  style: TextStyle(
+                    color: Color(0xFF58A6FF),
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0D1117),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: const Color(0xFF21262D)),
+              ),
+              child: ListView.builder(
+                reverse: true,
+                itemCount: logs.length,
+                itemBuilder: (context, index) {
+                  final log = logs[logs.length - 1 - index];
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2.0),
+                    child: Text(
+                      log,
+                      style: TextStyle(
+                        color: log.contains('ERR') ? const Color(0xFFDA3637) : const Color(0xFF3FB950),
+                        fontFamily: 'Courier',
+                        fontSize: 11,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
         ],
       ),
     );

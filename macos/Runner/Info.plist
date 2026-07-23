@@ -32,5 +32,7 @@
 	<string>Bluetooth is required to connect to the robot.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>Bluetooth is required to connect to the robot.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Camera permission is required for YOLO person tracking.</string>
 </dict>
 </plist>

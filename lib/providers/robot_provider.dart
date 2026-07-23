@@ -99,6 +99,22 @@ class TelemetryNotifier extends StateNotifier<TelemetryData> {
       state = state.copyWith(ready: true);
     } else if (raw.startsWith('OTA:')) {
       _parseOtaStatus(raw.substring(4));
+    } else if (raw.startsWith('STATE:')) {
+      _parseState(raw.substring(6));
+    }
+  }
+
+  void _parseState(String payload) {
+    final parts = payload.trim().split(',');
+    if (parts.length >= 5) {
+      final mode = parts[0];
+      final threshold = int.tryParse(parts[1]) ?? 30;
+      final behavior = parts[2];
+      ref.read(controlProvider.notifier).syncState(
+        mode: mode,
+        threshold: threshold,
+        behavior: behavior,
+      );
     }
   }
 
@@ -170,27 +186,47 @@ final telemetryProvider =
 class ControlState {
   final bool tiltControlEnabled;
   final bool autoDriveEnabled;
+  final bool yoloTrackingEnabled;
   final int thresholdDistance;
   final String avoidanceBehavior;
+  final double yoloTargetArea;
+  final double yoloMinConfidence;
+  final double yoloKpSteer;
+  final double yoloKpThrottle;
 
   ControlState({
     this.tiltControlEnabled = false,
     this.autoDriveEnabled = false,
+    this.yoloTrackingEnabled = false,
     this.thresholdDistance = 30,
     this.avoidanceBehavior = 'Random',
+    this.yoloTargetArea = 0.20,
+    this.yoloMinConfidence = 0.45,
+    this.yoloKpSteer = 1.2,
+    this.yoloKpThrottle = 1.5,
   });
 
   ControlState copyWith({
     bool? tiltControlEnabled,
     bool? autoDriveEnabled,
+    bool? yoloTrackingEnabled,
     int? thresholdDistance,
     String? avoidanceBehavior,
+    double? yoloTargetArea,
+    double? yoloMinConfidence,
+    double? yoloKpSteer,
+    double? yoloKpThrottle,
   }) {
     return ControlState(
       tiltControlEnabled: tiltControlEnabled ?? this.tiltControlEnabled,
       autoDriveEnabled: autoDriveEnabled ?? this.autoDriveEnabled,
+      yoloTrackingEnabled: yoloTrackingEnabled ?? this.yoloTrackingEnabled,
       thresholdDistance: thresholdDistance ?? this.thresholdDistance,
       avoidanceBehavior: avoidanceBehavior ?? this.avoidanceBehavior,
+      yoloTargetArea: yoloTargetArea ?? this.yoloTargetArea,
+      yoloMinConfidence: yoloMinConfidence ?? this.yoloMinConfidence,
+      yoloKpSteer: yoloKpSteer ?? this.yoloKpSteer,
+      yoloKpThrottle: yoloKpThrottle ?? this.yoloKpThrottle,
     );
   }
 }
@@ -208,6 +244,7 @@ class ControlNotifier extends StateNotifier<ControlState> {
     state = state.copyWith(
       tiltControlEnabled: nextVal,
       autoDriveEnabled: false,
+      yoloTrackingEnabled: false,
     );
     _sendModeCommand(nextVal ? 'TILT' : 'MANUAL');
   }
@@ -217,12 +254,43 @@ class ControlNotifier extends StateNotifier<ControlState> {
     state = state.copyWith(
       autoDriveEnabled: nextVal,
       tiltControlEnabled: false,
+      yoloTrackingEnabled: false,
     );
     _sendModeCommand(nextVal ? 'AUTO' : 'MANUAL');
   }
 
+  void toggleYoloTracking() {
+    final nextVal = !state.yoloTrackingEnabled;
+    state = state.copyWith(
+      yoloTrackingEnabled: nextVal,
+      tiltControlEnabled: false,
+      autoDriveEnabled: false,
+    );
+    _sendModeCommand(nextVal ? 'YOLO' : 'MANUAL');
+  }
+
   void updateSettings(int threshold, String behavior) {
     state = state.copyWith(
+      thresholdDistance: threshold,
+      avoidanceBehavior: behavior,
+    );
+    _ref.read(robotBleServiceProvider).sendCommand('|AVOID| $threshold $behavior');
+  }
+
+  void updateYoloSettings(double targetArea, double minConfidence) {
+    state = state.copyWith(
+      yoloTargetArea: targetArea,
+      yoloMinConfidence: minConfidence,
+    );
+    // Send updated avoid parameters to board as well to keep in sync
+    _ref.read(robotBleServiceProvider).sendCommand('|AVOID| ${state.thresholdDistance} ${state.avoidanceBehavior}');
+  }
+
+  void syncState({required String mode, required int threshold, required String behavior}) {
+    state = state.copyWith(
+      tiltControlEnabled: mode == 'TILT',
+      autoDriveEnabled: mode == 'AUTO',
+      yoloTrackingEnabled: mode == 'YOLO',
       thresholdDistance: threshold,
       avoidanceBehavior: behavior,
     );
@@ -232,6 +300,7 @@ class ControlNotifier extends StateNotifier<ControlState> {
     state = state.copyWith(
       tiltControlEnabled: false,
       autoDriveEnabled: false,
+      yoloTrackingEnabled: false,
     );
     _sendModeCommand('MANUAL');
   }
@@ -239,4 +308,22 @@ class ControlNotifier extends StateNotifier<ControlState> {
 
 final controlProvider = StateNotifierProvider<ControlNotifier, ControlState>((ref) {
   return ControlNotifier(ref);
+});
+
+class SystemLogsNotifier extends StateNotifier<List<String>> {
+  SystemLogsNotifier() : super(['[System] Initialized.']);
+
+  void addLog(String log) {
+    final now = DateTime.now();
+    final ts = "${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}";
+    state = [...state, "[$ts] $log"];
+  }
+
+  void clear() {
+    state = ["Console cleared."];
+  }
+}
+
+final systemLogsProvider = StateNotifierProvider<SystemLogsNotifier, List<String>>((ref) {
+  return SystemLogsNotifier();
 });
