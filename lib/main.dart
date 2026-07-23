@@ -125,9 +125,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         Permission.bluetoothScan,
         Permission.bluetoothConnect,
         Permission.location,
+        Permission.camera,
       ]);
     } else if (defaultTargetPlatform == TargetPlatform.iOS) {
-      permissions.addAll([Permission.bluetooth, Permission.location]);
+      permissions.addAll([
+        Permission.bluetooth,
+        Permission.location,
+        Permission.camera,
+      ]);
     }
 
     Map<Permission, PermissionStatus> statuses = await permissions.request();
