@@ -258,11 +258,16 @@ class _CameraTrackingViewState extends ConsumerState<CameraTrackingView> {
         }
 
         if (validLandmarksCount > 0) {
-          // Normalize coordinates to 0.0 - 1.0 (relative to image width/height)
-          final double xMin = (minX / image.width).clamp(0.0, 1.0);
-          final double yMin = (minY / image.height).clamp(0.0, 1.0);
-          final double xMax = (maxX / image.width).clamp(0.0, 1.0);
-          final double yMax = (maxY / image.height).clamp(0.0, 1.0);
+          final box = _translateBoundingBox(
+            minX,
+            minY,
+            maxX,
+            maxY,
+            image.width,
+            image.height,
+            rotation,
+            _lensDirection,
+          );
 
           double totalLikelihood = 0.0;
           for (final landmark in pose.landmarks.values) {
@@ -273,7 +278,7 @@ class _CameraTrackingViewState extends ConsumerState<CameraTrackingView> {
               : 0.0;
 
           parsedDetections.add({
-            'box': [xMin, yMin, xMax, yMax],
+            'box': box,
             'tag': 'person',
             'box_score': avgScore,
             'is_person': true,
@@ -400,6 +405,67 @@ class _CameraTrackingViewState extends ConsumerState<CameraTrackingView> {
     // Send control command via BLE
     final bleService = ref.read(robotBleServiceProvider);
     bleService.sendCommand('|MOVE| $motorL $motorR');
+  }
+
+  List<double> _translateBoundingBox(
+    double left,
+    double top,
+    double right,
+    double bottom,
+    int imageWidth,
+    int imageHeight,
+    InputImageRotation rotation,
+    CameraLensDirection lensDirection,
+  ) {
+    double xMin = left;
+    double yMin = top;
+    double xMax = right;
+    double yMax = bottom;
+
+    double normXMin, normYMin, normXMax, normYMax;
+
+    switch (rotation) {
+      case InputImageRotation.rotation90deg:
+        normXMin = (imageHeight - yMax) / imageHeight;
+        normXMax = (imageHeight - yMin) / imageHeight;
+        normYMin = xMin / imageWidth;
+        normYMax = xMax / imageWidth;
+        break;
+
+      case InputImageRotation.rotation270deg:
+        normXMin = yMin / imageHeight;
+        normXMax = yMax / imageHeight;
+        normYMin = (imageWidth - xMax) / imageWidth;
+        normYMax = (imageWidth - xMin) / imageWidth;
+        break;
+
+      case InputImageRotation.rotation180deg:
+        normXMin = (imageWidth - xMax) / imageWidth;
+        normXMax = (imageWidth - xMin) / imageWidth;
+        normYMin = (imageHeight - yMax) / imageHeight;
+        normYMax = (imageHeight - yMin) / imageHeight;
+        break;
+
+      case InputImageRotation.rotation0deg:
+        normXMin = xMin / imageWidth;
+        normXMax = xMax / imageWidth;
+        normYMin = yMin / imageHeight;
+        normYMax = yMax / imageHeight;
+        break;
+    }
+
+    if (lensDirection == CameraLensDirection.front) {
+      final tempMin = normXMin;
+      normXMin = 1.0 - normXMax;
+      normXMax = 1.0 - tempMin;
+    }
+
+    return [
+      normXMin.clamp(0.0, 1.0),
+      normYMin.clamp(0.0, 1.0),
+      normXMax.clamp(0.0, 1.0),
+      normYMax.clamp(0.0, 1.0),
+    ];
   }
 
   @override
