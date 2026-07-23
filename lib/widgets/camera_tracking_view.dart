@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_mlkit_pose_detection/google_mlkit_pose_detection.dart';
 import '../providers/robot_provider.dart';
@@ -194,11 +195,31 @@ class _CameraTrackingViewState extends ConsumerState<CameraTrackingView> {
     _imageHeight = image.height;
 
     try {
-      final int sensorOrientation =
-          _cameraController?.description.sensorOrientation ?? 0;
-      final InputImageRotation rotation =
-          InputImageRotationValue.fromRawValue(sensorOrientation) ??
-          InputImageRotation.rotation0deg;
+      // ⚠️ ML Kit에 넘길 회전값은 '센서 방향'만으로는 부족하다. 기기를 세로/가로로 돌리면
+      // 실제 필요한 회전이 달라지므로, iOS는 센서 방향 그대로 쓰고 Android는 현재 기기
+      // 방향(deviceOrientation)으로 보정해야 한다. (이걸 안 하면 가로에서 좌우가 상하로 뒤바뀜)
+      final camera = _cameraController!.description;
+      final int sensorOrientation = camera.sensorOrientation;
+      InputImageRotation? rotation;
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        rotation = InputImageRotationValue.fromRawValue(sensorOrientation);
+      } else {
+        const orientations = {
+          DeviceOrientation.portraitUp: 0,
+          DeviceOrientation.landscapeLeft: 90,
+          DeviceOrientation.portraitDown: 180,
+          DeviceOrientation.landscapeRight: 270,
+        };
+        int compensation =
+            orientations[_cameraController!.value.deviceOrientation] ?? 0;
+        if (camera.lensDirection == CameraLensDirection.front) {
+          compensation = (sensorOrientation + compensation) % 360;
+        } else {
+          compensation = (sensorOrientation - compensation + 360) % 360;
+        }
+        rotation = InputImageRotationValue.fromRawValue(compensation);
+      }
+      rotation ??= InputImageRotation.rotation0deg;
       final InputImageFormat format =
           defaultTargetPlatform == TargetPlatform.android
               ? InputImageFormat.nv21
@@ -417,41 +438,60 @@ class _CameraTrackingViewState extends ConsumerState<CameraTrackingView> {
     InputImageRotation rotation,
     CameraLensDirection lensDirection,
   ) {
-    double xMin = left;
-    double yMin = top;
-    double xMax = right;
-    double yMax = bottom;
+    final double xMin = left;
+    final double yMin = top;
+    final double xMax = right;
+    final double yMax = bottom;
 
     double normXMin, normYMin, normXMax, normYMax;
 
-    switch (rotation) {
-      case InputImageRotation.rotation90deg:
-        normXMin = (imageHeight - yMax) / imageHeight;
-        normXMax = (imageHeight - yMin) / imageHeight;
-        normYMin = xMin / imageWidth;
-        normYMax = xMax / imageWidth;
-        break;
+    // ⚠️ ML Kit은 iOS와 Android가 랜드마크 좌표 반환 규칙이 다르다.
+    //  - iOS: 원본 센서 좌표를 반환 → 회전에 맞춰 축을 스왑(교환)해야 함.
+    //  - Android: 이미 회전 보정된(업라이트) 좌표를 반환 → 축 스왑 없이,
+    //    회전 90/270에서는 가로/세로 분모만 서로 바꿔주면 됨.
+    // (iOS 로직에 그대로 스왑을 적용하면 Android에선 이중 변환되어 박스가 엉뚱한 곳에 감)
+    final bool isAndroid = defaultTargetPlatform == TargetPlatform.android;
 
-      case InputImageRotation.rotation270deg:
-        normXMin = yMin / imageHeight;
-        normXMax = yMax / imageHeight;
-        normYMin = (imageWidth - xMax) / imageWidth;
-        normYMax = (imageWidth - xMin) / imageWidth;
-        break;
-
-      case InputImageRotation.rotation180deg:
-        normXMin = (imageWidth - xMax) / imageWidth;
-        normXMax = (imageWidth - xMin) / imageWidth;
-        normYMin = (imageHeight - yMax) / imageHeight;
-        normYMax = (imageHeight - yMin) / imageHeight;
-        break;
-
-      case InputImageRotation.rotation0deg:
-        normXMin = xMin / imageWidth;
-        normXMax = xMax / imageWidth;
-        normYMin = yMin / imageHeight;
-        normYMax = yMax / imageHeight;
-        break;
+    if (isAndroid) {
+      // Android는 기기 방향 보정된 rotation을 넘겼으므로 ML Kit이 '업라이트' 좌표를 반환.
+      // 축 스왑/뒤집기 없이, 회전 90/270이면 가로·세로 기준 크기만 서로 바꿔 정규화한다.
+      final bool rotated =
+          rotation == InputImageRotation.rotation90deg ||
+          rotation == InputImageRotation.rotation270deg;
+      final double uprightW = (rotated ? imageHeight : imageWidth).toDouble();
+      final double uprightH = (rotated ? imageWidth : imageHeight).toDouble();
+      normXMin = xMin / uprightW;
+      normXMax = xMax / uprightW;
+      normYMin = yMin / uprightH;
+      normYMax = yMax / uprightH;
+    } else {
+      // iOS (기존 동작 유지) — 원본 센서 좌표를 회전에 맞춰 축 스왑
+      switch (rotation) {
+        case InputImageRotation.rotation90deg:
+          normXMin = (imageHeight - yMax) / imageHeight;
+          normXMax = (imageHeight - yMin) / imageHeight;
+          normYMin = xMin / imageWidth;
+          normYMax = xMax / imageWidth;
+          break;
+        case InputImageRotation.rotation270deg:
+          normXMin = yMin / imageHeight;
+          normXMax = yMax / imageHeight;
+          normYMin = (imageWidth - xMax) / imageWidth;
+          normYMax = (imageWidth - xMin) / imageWidth;
+          break;
+        case InputImageRotation.rotation180deg:
+          normXMin = (imageWidth - xMax) / imageWidth;
+          normXMax = (imageWidth - xMin) / imageWidth;
+          normYMin = (imageHeight - yMax) / imageHeight;
+          normYMax = (imageHeight - yMin) / imageHeight;
+          break;
+        case InputImageRotation.rotation0deg:
+          normXMin = xMin / imageWidth;
+          normXMax = xMax / imageWidth;
+          normYMin = yMin / imageHeight;
+          normYMax = yMax / imageHeight;
+          break;
+      }
     }
 
     if (lensDirection == CameraLensDirection.front) {
