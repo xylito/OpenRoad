@@ -53,6 +53,10 @@
 	<string>Camera is required for YOLO tracking.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Location is required for Bluetooth scanning.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Location is required for Bluetooth scanning and connectivity.</string>
+	<key>NSLocationAlwaysUsageDescription</key>
+	<string>Location is required for Bluetooth scanning and connectivity.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
