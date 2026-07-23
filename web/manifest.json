@@ -1,6 +1,6 @@
 {
-    "name": "openroad_app",
-    "short_name": "openroad_app",
+    "name": "OpenRoad",
+    "short_name": "OpenRoad",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
