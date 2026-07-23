@@ -65,15 +65,20 @@ class _JoystickPanelState extends ConsumerState<JoystickPanel> {
       if (telemetry.otaActive) return;
 
       final controlState = ref.read(controlProvider);
-      
-      // If YOLO tracking or Tilt control is active, those modules send their own BLE packets.
-      // Skip sending joystick commands to avoid overriding YOLO/Tilt movements with 0 0.
-      if (controlState.yoloTrackingEnabled || controlState.tiltControlEnabled) {
+
+      // YOLO(AI 추종)는 camera_tracking_view가 직접 BLE 패킷을 보내므로 여기선 스킵.
+      // 틸트는 가속도계 핸들러가 _motorL/_motorR만 갱신하고 직접 전송하지 않으므로,
+      // 여기서 그 값을 그대로 전송해야 로봇이 움직인다. (이 스킵에 포함하면 아무도 안 보냄)
+      if (controlState.yoloTrackingEnabled) {
         return;
       }
 
       if (controlState.autoDriveEnabled) {
-        _runAutoDriveLogic(telemetry.distance, controlState.thresholdDistance, controlState.avoidanceBehavior);
+        _runAutoDriveLogic(
+          telemetry.distance,
+          controlState.thresholdDistance,
+          controlState.avoidanceBehavior,
+        );
       }
 
       final bleService = ref.read(robotBleServiceProvider);
@@ -148,8 +153,13 @@ class _JoystickPanelState extends ConsumerState<JoystickPanel> {
   }
 
   // 눌려있는 키 조합으로 조이스틱과 동일한 아케이드 믹싱을 계산
-  void _updateMotorsFromKeys(bool tiltActive, bool autoActive, bool yoloActive) {
-    if (tiltActive || autoActive || yoloActive) return; // Ignore keys in sensor modes
+  void _updateMotorsFromKeys(
+    bool tiltActive,
+    bool autoActive,
+    bool yoloActive,
+  ) {
+    if (tiltActive || autoActive || yoloActive)
+      return; // Ignore keys in sensor modes
     double y = 0;
     double x = 0;
 
@@ -168,7 +178,11 @@ class _JoystickPanelState extends ConsumerState<JoystickPanel> {
     });
   }
 
-  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event, ControlState controlState) {
+  KeyEventResult _handleKeyEvent(
+    FocusNode node,
+    KeyEvent event,
+    ControlState controlState,
+  ) {
     // Mode toggles and LED toggles on KeyDown
     if (event is KeyDownEvent) {
       if (event.logicalKey == LogicalKeyboardKey.digit1) {
@@ -203,14 +217,24 @@ class _JoystickPanelState extends ConsumerState<JoystickPanel> {
 
     // Rely on global HardwareKeyboard state. Trigger update on any key activity.
     if (event is KeyDownEvent || event is KeyUpEvent) {
-      _updateMotorsFromKeys(controlState.tiltControlEnabled, controlState.autoDriveEnabled, controlState.yoloTrackingEnabled);
+      _updateMotorsFromKeys(
+        controlState.tiltControlEnabled,
+        controlState.autoDriveEnabled,
+        controlState.yoloTrackingEnabled,
+      );
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
   }
 
-  void _onJoystickMove(StickDragDetails details, bool tiltActive, bool autoActive, bool yoloActive) {
-    if (tiltActive || autoActive || yoloActive) return; // Ignore touch moves in sensor modes
+  void _onJoystickMove(
+    StickDragDetails details,
+    bool tiltActive,
+    bool autoActive,
+    bool yoloActive,
+  ) {
+    if (tiltActive || autoActive || yoloActive)
+      return; // Ignore touch moves in sensor modes
     double y = -details.y;
     double x = details.x;
 
@@ -258,7 +282,9 @@ class _JoystickPanelState extends ConsumerState<JoystickPanel> {
   void _startAccelerometer() {
     _baselineX = null;
     _baselineY = null;
-    _accelerometerSubscription = accelerometerEventStream().listen((AccelerometerEvent event) {
+    _accelerometerSubscription = accelerometerEventStream().listen((
+      AccelerometerEvent event,
+    ) {
       final controlState = ref.read(controlProvider);
       if (!controlState.tiltControlEnabled) return;
 
@@ -273,9 +299,23 @@ class _JoystickPanelState extends ConsumerState<JoystickPanel> {
       double diffX = event.x - _baselineX!;
       double diffY = event.y - _baselineY!;
 
-      // Map tilt to -1.0 to 1.0. We use 4.0 m/s^2 (about 24 deg) as max control range.
-      double throttle = -(diffY / 4.0).clamp(-1.0, 1.0);
-      double steer = -(diffX / 4.0).clamp(-1.0, 1.0);
+      // 가속도계 축은 기기의 '세로(natural)' 기준으로 고정되어 있어서, 가로 모드에선
+      // 화면이 90도 돌아가며 전후/좌우 tilt에 대응하는 축이 스왑된다.
+      // 그래서 화면 방향에 따라 throttle/steer에 쓰는 축을 바꿔줘야 정상 동작한다.
+      // Map tilt to -1.0 to 1.0. 4.0 m/s^2 (about 24 deg)를 최대 제어 범위로 사용.
+      final bool isPortrait =
+          MediaQuery.of(context).orientation == Orientation.portrait;
+      double throttle;
+      double steer;
+      if (isPortrait) {
+        // 세로: 앞뒤 tilt=Y, 좌우 tilt=X
+        throttle = -(diffY / 4.0).clamp(-1.0, 1.0);
+        steer = -(diffX / 4.0).clamp(-1.0, 1.0);
+      } else {
+        // 가로: 앞뒤 tilt=X, 좌우 tilt=Y (기기 90도 회전)
+        throttle = -(diffX / 4.0).clamp(-1.0, 1.0);
+        steer = (diffY / 4.0).clamp(-1.0, 1.0);
+      }
 
       double left = throttle + steer;
       double right = throttle - steer;
@@ -302,7 +342,8 @@ class _JoystickPanelState extends ConsumerState<JoystickPanel> {
     ref.listen<ControlState>(controlProvider, (previous, next) {
       if (next.tiltControlEnabled && !(previous?.tiltControlEnabled ?? false)) {
         _startAccelerometer();
-      } else if (!next.tiltControlEnabled && (previous?.tiltControlEnabled ?? false)) {
+      } else if (!next.tiltControlEnabled &&
+          (previous?.tiltControlEnabled ?? false)) {
         _stopAccelerometer();
       }
 
@@ -377,18 +418,34 @@ class _JoystickPanelState extends ConsumerState<JoystickPanel> {
                       height: 180,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        border: Border.all(color: const Color(0xFF30363D), width: 2),
+                        border: Border.all(
+                          color: const Color(0xFF30363D),
+                          width: 2,
+                        ),
                         gradient: const RadialGradient(
                           colors: [Color(0x1458A6FF), Colors.transparent],
                           radius: 0.7,
                         ),
                       ),
                       child: IgnorePointer(
-                        ignoring: controlState.tiltControlEnabled || controlState.autoDriveEnabled || controlState.yoloTrackingEnabled,
+                        ignoring:
+                            controlState.tiltControlEnabled ||
+                            controlState.autoDriveEnabled ||
+                            controlState.yoloTrackingEnabled,
                         child: Opacity(
-                          opacity: (controlState.tiltControlEnabled || controlState.autoDriveEnabled || controlState.yoloTrackingEnabled) ? 0.3 : 1.0,
+                          opacity:
+                              (controlState.tiltControlEnabled ||
+                                  controlState.autoDriveEnabled ||
+                                  controlState.yoloTrackingEnabled)
+                              ? 0.3
+                              : 1.0,
                           child: Joystick(
-                            listener: (details) => _onJoystickMove(details, controlState.tiltControlEnabled, controlState.autoDriveEnabled, controlState.yoloTrackingEnabled),
+                            listener: (details) => _onJoystickMove(
+                              details,
+                              controlState.tiltControlEnabled,
+                              controlState.autoDriveEnabled,
+                              controlState.yoloTrackingEnabled,
+                            ),
                             onStickDragEnd: _onJoystickStop,
                             mode: JoystickMode.all,
                             base: Container(
@@ -405,7 +462,10 @@ class _JoystickPanelState extends ConsumerState<JoystickPanel> {
                                 gradient: LinearGradient(
                                   begin: Alignment.topLeft,
                                   end: Alignment.bottomRight,
-                                  colors: [Color(0xFF1F6FEB), Color(0xFF58A6FF)],
+                                  colors: [
+                                    Color(0xFF1F6FEB),
+                                    Color(0xFF58A6FF),
+                                  ],
                                 ),
                                 boxShadow: [
                                   BoxShadow(
@@ -436,10 +496,10 @@ class _JoystickPanelState extends ConsumerState<JoystickPanel> {
                     controlState.tiltControlEnabled
                         ? '기기를 앞/뒤/좌/우로 기울여 조종하세요'
                         : (controlState.autoDriveEnabled
-                            ? '자율 주행 중... (임계치: ${controlState.thresholdDistance} cm / ${controlState.avoidanceBehavior})'
-                            : (controlState.yoloTrackingEnabled
-                                ? 'AI 인물 추종 중... (인물 타겟 영역: ${(controlState.yoloTargetArea * 100).toInt()}%)'
-                                : 'WASD / 방향키 조종 · Space 정지')),
+                              ? '자율 주행 중... (임계치: ${controlState.thresholdDistance} cm / ${controlState.avoidanceBehavior})'
+                              : (controlState.yoloTrackingEnabled
+                                    ? 'AI 인물 추종 중... (인물 타겟 영역: ${(controlState.yoloTargetArea * 100).toInt()}%)'
+                                    : 'WASD / 방향키 조종 · Space 정지')),
                     style: const TextStyle(
                       color: Color(0xFF8B949E),
                       fontSize: 11,
@@ -466,7 +526,9 @@ class _JoystickPanelState extends ConsumerState<JoystickPanel> {
     final Color border = isStop
         ? const Color(0xFFDA3637)
         : (isActive ? const Color(0xFF58A6FF) : const Color(0xFF30363D));
-    final Color fg = isStop ? Colors.white : (isActive ? Colors.white : const Color(0xFFC9D1D9));
+    final Color fg = isStop
+        ? Colors.white
+        : (isActive ? Colors.white : const Color(0xFFC9D1D9));
 
     return OutlinedButton(
       onPressed: onPressed,
@@ -474,17 +536,12 @@ class _JoystickPanelState extends ConsumerState<JoystickPanel> {
         backgroundColor: bg,
         foregroundColor: fg,
         side: BorderSide(color: border, width: 1),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(6),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       ),
       child: Text(
         label,
-        style: const TextStyle(
-          fontWeight: FontWeight.bold,
-          fontSize: 12,
-        ),
+        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
         textAlign: TextAlign.center,
       ),
     );

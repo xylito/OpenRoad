@@ -11,6 +11,11 @@ import 'widgets/camera_tracking_view.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // 모든 기기에서 가로모드로만 동작 (조종 UI가 가로 기준으로 설계됨)
+  SystemChrome.setPreferredOrientations([
+    DeviceOrientation.landscapeLeft,
+    DeviceOrientation.landscapeRight,
+  ]);
   runApp(const ProviderScope(child: OpenRoadApp()));
 }
 
@@ -24,9 +29,7 @@ class OpenRoadApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: const Color(0xFF0D1117),
-        textTheme: ThemeData.dark().textTheme.apply(
-          fontFamily: 'Pretendard',
-        ),
+        textTheme: ThemeData.dark().textTheme.apply(fontFamily: 'Pretendard'),
         colorScheme: const ColorScheme.dark(
           primary: Color(0xFF1F6FEB),
           secondary: Color(0xFF58A6FF),
@@ -47,6 +50,17 @@ class DashboardScreen extends ConsumerStatefulWidget {
 
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   bool _permissionsGranted = false;
+  bool _portraitLocked = false; // false = 가로 고정(기본), true = 세로 고정
+
+  // 가로 <-> 세로 방향 고정 전환. 레이아웃은 MediaQuery.orientation에 따라 자동으로 바뀜.
+  void _toggleOrientation() {
+    setState(() => _portraitLocked = !_portraitLocked);
+    SystemChrome.setPreferredOrientations(
+      _portraitLocked
+          ? [DeviceOrientation.portraitUp]
+          : [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight],
+    );
+  }
 
   @override
   void initState() {
@@ -54,24 +68,40 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     _requestPermissions();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(systemLogsProvider.notifier).addLog("Ready for Bluetooth connection.");
+      ref
+          .read(systemLogsProvider.notifier)
+          .addLog("Ready for Bluetooth connection.");
 
       ref.listenManual(connectionStateProvider, (previous, next) {
         if (next.hasValue) {
           final stateName = next.value.toString().split('.').last;
-          ref.read(systemLogsProvider.notifier).addLog("Bluetooth status changed to: $stateName");
+          ref
+              .read(systemLogsProvider.notifier)
+              .addLog("Bluetooth status changed to: $stateName");
         }
       });
       ref.listenManual(controlProvider, (previous, next) {
         if (previous != null) {
           if (next.tiltControlEnabled != previous.tiltControlEnabled) {
-            ref.read(systemLogsProvider.notifier).addLog("Mode: ${next.tiltControlEnabled ? 'TILT ON' : 'TILT OFF'}");
+            ref
+                .read(systemLogsProvider.notifier)
+                .addLog(
+                  "Mode: ${next.tiltControlEnabled ? 'TILT ON' : 'TILT OFF'}",
+                );
           }
           if (next.autoDriveEnabled != previous.autoDriveEnabled) {
-            ref.read(systemLogsProvider.notifier).addLog("Mode: ${next.autoDriveEnabled ? 'AUTO ON' : 'AUTO OFF'}");
+            ref
+                .read(systemLogsProvider.notifier)
+                .addLog(
+                  "Mode: ${next.autoDriveEnabled ? 'AUTO ON' : 'AUTO OFF'}",
+                );
           }
           if (next.yoloTrackingEnabled != previous.yoloTrackingEnabled) {
-            ref.read(systemLogsProvider.notifier).addLog("Mode: ${next.yoloTrackingEnabled ? 'AI ON' : 'AI OFF'}");
+            ref
+                .read(systemLogsProvider.notifier)
+                .addLog(
+                  "Mode: ${next.yoloTrackingEnabled ? 'AI ON' : 'AI OFF'}",
+                );
           }
         }
       });
@@ -97,10 +127,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         Permission.location,
       ]);
     } else if (defaultTargetPlatform == TargetPlatform.iOS) {
-      permissions.addAll([
-        Permission.bluetooth,
-        Permission.location,
-      ]);
+      permissions.addAll([Permission.bluetooth, Permission.location]);
     }
 
     Map<Permission, PermissionStatus> statuses = await permissions.request();
@@ -114,6 +141,77 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     showDialog(context: context, builder: (context) => const BleScanDialog());
   }
 
+  // 시스템 로그를 다이얼로그로 표시 (운전 화면에선 숨겨서 공간 확보)
+  void _showLogDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (context) => Dialog(
+        backgroundColor: const Color(0xFF161B22),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: SizedBox(width: 560, child: _buildLogConsole()),
+        ),
+      ),
+    );
+  }
+
+  // 운전 화면 본체. 방향에 따라 가로(Row)/세로(Column) 배치를 자동 선택.
+  // 조이스틱/카메라는 스크롤 밖에 두어 조이스틱 드래그가 스크롤로 먹히지 않게 함.
+  Widget _buildDrivingBody(bool yoloOn, Orientation orientation) {
+    final mainControl = Center(
+      child: yoloOn
+          ? const CameraTrackingView()
+          : const FittedBox(fit: BoxFit.scaleDown, child: JoystickPanel()),
+    );
+
+    if (orientation == Orientation.portrait) {
+      // 세로: 위=조이스틱/카메라(크게), 아래=센서 막대 + 모드 토글
+      return Padding(
+        padding: const EdgeInsets.all(12.0),
+        child: Column(
+          children: [
+            Expanded(child: mainControl),
+            const SizedBox(height: 12),
+            const TelemetryDashboard(),
+            const SizedBox(height: 12),
+            const ControlButtonsGrid(),
+          ],
+        ),
+      );
+    }
+
+    // 가로: 왼쪽=조이스틱/카메라, 오른쪽=센서 막대 + 모드 토글
+    // 오른쪽도 왼쪽 조이스틱과 동일한 특성(가운데 정렬 + 고정폭 480 + 화면에 맞춰 scaleDown)으로 통일
+    return Padding(
+      padding: const EdgeInsets.all(12.0),
+      child: Row(
+        children: [
+          Expanded(flex: 6, child: mainControl),
+          const SizedBox(width: 12),
+          Expanded(
+            flex: 5,
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: SizedBox(
+                  width: 480,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: const [
+                      TelemetryDashboard(),
+                      SizedBox(height: 12),
+                      ControlButtonsGrid(),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final connectionState =
@@ -121,10 +219,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         BluetoothConnectionState.disconnected;
     final isConnected = connectionState == BluetoothConnectionState.connected;
     final telemetry = ref.watch(telemetryProvider);
-    final mediaQuery = MediaQuery.of(context);
-    final isTablet = mediaQuery.size.width > 700;
+    // AI 추종 ON일 때만 왼쪽 큰 영역을 카메라로, 평소엔 조이스틱으로 표시
+    final yoloOn = ref.watch(
+      controlProvider.select((s) => s.yoloTrackingEnabled),
+    );
 
     final double topPadding = MediaQuery.of(context).padding.top;
+    final bool isPortrait =
+        MediaQuery.of(context).orientation == Orientation.portrait;
 
     // Define connection status texts & colors matching HTML dashboard
     late final String statusText;
@@ -155,25 +257,42 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           ),
           child: SafeArea(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 16.0,
+                vertical: 10.0,
+              ),
               child: Row(
                 children: [
-                  const Text(
-                    '🚗 OpenRoad Dashboard',
-                    style: TextStyle(
-                      color: Color(0xFF58A6FF),
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
+                  // 세로 모드에선 폭이 좁아 'Dashboard'를 빼서 오버플로우 방지.
+                  // Expanded로 남는 공간을 모두 차지해 뒤 버튼들이 오른쪽 끝에 붙게 함.
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        isPortrait ? '🚗 OpenRoad' : '🚗 OpenRoad Dashboard',
+                        maxLines: 1,
+                        style: TextStyle(
+                          color: const Color(0xFF58A6FF),
+                          fontSize: isPortrait ? 16 : 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: 12),
                   // OTA Badges (Error, Last Duration)
                   if (telemetry.otaError != null)
                     GestureDetector(
-                      onTap: () => ref.read(telemetryProvider.notifier).dismissOtaBanner(),
+                      onTap: () => ref
+                          .read(telemetryProvider.notifier)
+                          .dismissOtaBanner(),
                       child: Container(
                         margin: const EdgeInsets.only(right: 8),
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
                         decoration: BoxDecoration(
                           color: const Color(0xFFDA3637),
                           borderRadius: BorderRadius.circular(12),
@@ -188,10 +307,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         ),
                       ),
                     )
-                  else if (telemetry.lastOtaDurationSec != null && telemetry.lastOtaDurationSec! > 0)
+                  else if (telemetry.lastOtaDurationSec != null &&
+                      telemetry.lastOtaDurationSec! > 0)
                     Container(
                       margin: const EdgeInsets.only(right: 8),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
                         color: const Color(0xFF21262D),
                         border: Border.all(color: const Color(0xFF30363D)),
@@ -207,9 +330,44 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       ),
                     ),
 
+                  // 화면 방향(가로/세로) 고정 전환 — 콘솔 버튼 왼쪽
+                  IconButton(
+                    icon: Icon(
+                      _portraitLocked
+                          ? Icons.stay_current_landscape
+                          : Icons.stay_current_portrait,
+                      color: const Color(0xFF8B949E),
+                      size: 20,
+                    ),
+                    onPressed: _toggleOrientation,
+                    tooltip: _portraitLocked ? '가로로 전환' : '세로로 전환',
+                    constraints: const BoxConstraints(),
+                    padding: EdgeInsets.zero,
+                  ),
+                  const SizedBox(width: 12),
+
+                  // 시스템 로그 (다이얼로그) — 연결 시에만 노출해 화면을 깔끔하게 유지
+                  if (isConnected) ...[
+                    IconButton(
+                      icon: const Icon(
+                        Icons.terminal,
+                        color: Color(0xFF8B949E),
+                        size: 20,
+                      ),
+                      onPressed: () => _showLogDialog(context),
+                      tooltip: 'System Log',
+                      constraints: const BoxConstraints(),
+                      padding: EdgeInsets.zero,
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+
                   // Connection status badge
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: statusBg,
                       borderRadius: BorderRadius.circular(12),
@@ -228,15 +386,23 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   // BLE Connection button
                   if (isConnected)
                     IconButton(
-                      icon: const Icon(Icons.link_off, color: Colors.white70, size: 20),
-                      onPressed: () => ref.read(robotBleServiceProvider).disconnect(),
+                      icon: const Icon(
+                        Icons.link_off,
+                        color: Colors.white70,
+                        size: 20,
+                      ),
+                      onPressed: () =>
+                          ref.read(robotBleServiceProvider).disconnect(),
                       tooltip: 'Disconnect',
                       constraints: const BoxConstraints(),
                       padding: EdgeInsets.zero,
                     )
                   else if (telemetry.otaActive)
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: const Color(0xFF161B22),
                         border: Border.all(color: const Color(0xFFD29922)),
@@ -253,8 +419,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     )
                   else
                     IconButton(
-                      icon: const Icon(Icons.bluetooth, color: Color(0xFF58A6FF), size: 20),
-                      onPressed: _permissionsGranted ? _showScanDialog : _requestPermissions,
+                      icon: const Icon(
+                        Icons.bluetooth,
+                        color: Color(0xFF58A6FF),
+                        size: 20,
+                      ),
+                      onPressed: _permissionsGranted
+                          ? _showScanDialog
+                          : _requestPermissions,
                       tooltip: 'Connect Device',
                       constraints: const BoxConstraints(),
                       padding: EdgeInsets.zero,
@@ -267,7 +439,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       ),
       body: Stack(
         children: [
-          Expanded(
+          // Stack 안에서 SingleChildScrollView에 정상 제약을 주기 위해 Positioned.fill 사용.
+          // (Expanded는 Flex(Row/Column) 전용이라 Stack의 직접 자식으로 쓰면
+          //  "Incorrect use of ParentDataWidget" 예외로 레이아웃이 실패 -> 흰 화면이 됨)
+          Positioned.fill(
             child: !_permissionsGranted
                 ? Center(
                     child: Column(
@@ -310,64 +485,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       ],
                     ),
                   )
-                : SingleChildScrollView(
-                    padding: const EdgeInsets.all(16.0),
-                    child: isTablet
-                        ? Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                flex: 5,
-                                child: isConnected
-                                    ? Column(
-                                        children: [
-                                          const CameraTrackingView(),
-                                          const SizedBox(height: 16),
-                                          const JoystickPanel(),
-                                        ],
-                                      )
-                                    : const _PlaceholderPanel(
-                                        message:
-                                            'Connect to the robot using the Bluetooth icon above to begin control.',
-                                      ),
-                              ),
-                              const SizedBox(width: 16),
-                              Expanded(
-                                flex: 6,
-                                child: Column(
-                                  children: [
-                                    const TelemetryDashboard(),
-                                    const SizedBox(height: 16),
-                                    _buildLogConsole(),
-                                    const SizedBox(height: 16),
-                                    const ControlButtonsGrid(),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          )
-                        : Column(
-                            children: [
-                              if (isConnected) ...[
-                                const CameraTrackingView(),
-                                const SizedBox(height: 16),
-                                const JoystickPanel(),
-                                const SizedBox(height: 16),
-                              ] else ...[
-                                const _PlaceholderPanel(
-                                  message:
-                                      'Connect to the robot using the Bluetooth icon above to begin control.',
-                                ),
-                                const SizedBox(height: 16),
-                              ],
-                              const TelemetryDashboard(),
-                              const SizedBox(height: 16),
-                              _buildLogConsole(),
-                              const SizedBox(height: 16),
-                              const ControlButtonsGrid(),
-                            ],
-                          ),
-                  ),
+                : !isConnected
+                // 미연결: 안내 화면 (조이스틱 없음 → 스크롤 무관)
+                ? const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(16.0),
+                      child: _PlaceholderPanel(
+                        message:
+                            'Connect to the robot using the Bluetooth icon above to begin control.',
+                      ),
+                    ),
+                  )
+                // ===== 운전 레이아웃 (가로=Row / 세로=Column, 방향에 따라 자동 전환) =====
+                // 조이스틱은 스크롤뷰 밖 FittedBox에 두어 드래그가 페이지 스크롤로 먹히지 않게 함.
+                : _buildDrivingBody(yoloOn, MediaQuery.of(context).orientation),
           ),
           // Full screen OTA uploading overlay
           if (telemetry.otaActive)
@@ -398,7 +529,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                           height: 42,
                           child: CircularProgressIndicator(
                             strokeWidth: 4,
-                            valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF58A6FF)),
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              Color(0xFF58A6FF),
+                            ),
                           ),
                         ),
                         const SizedBox(height: 16),
@@ -436,7 +569,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                 child: Container(
                                   decoration: BoxDecoration(
                                     gradient: const LinearGradient(
-                                      colors: [Color(0xFF58A6FF), Color(0xFF7EE787)],
+                                      colors: [
+                                        Color(0xFF58A6FF),
+                                        Color(0xFF7EE787),
+                                      ],
                                     ),
                                     borderRadius: BorderRadius.circular(999),
                                   ),
@@ -550,7 +686,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     child: Text(
                       log,
                       style: TextStyle(
-                        color: log.contains('ERR') ? const Color(0xFFDA3637) : const Color(0xFF3FB950),
+                        color: log.contains('ERR')
+                            ? const Color(0xFFDA3637)
+                            : const Color(0xFF3FB950),
                         fontFamily: 'Courier',
                         fontSize: 11,
                       ),

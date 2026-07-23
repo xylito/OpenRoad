@@ -38,8 +38,21 @@ const int PULSES_PER_REV = 20; // 엔코더 디스크 슬롯 수
 
 volatile unsigned long encoderLCount = 0;
 volatile unsigned long encoderRCount = 0;
-void IRAM_ATTR onEncoderL() { encoderLCount++; }
-void IRAM_ATTR onEncoderR() { encoderRCount++; }
+volatile unsigned long lastEncLMicros = 0;
+volatile unsigned long lastEncRMicros = 0;
+
+// 엔코더 ISR 디바운스: 실제 펄스는 최고 회전에서도 ~5ms 간격인데, 모터 PWM EMI로 유도되는
+// 가짜 펄스는 마이크로초 단위로 몰려서 들어옴. 1ms 미만 간격 엣지는 노이즈로 보고 무시한다.
+// 이걸로 RPM 폭주(예: 3780)와, 노이즈 인터럽트 폭주로 인한 CPU 선점(주행 버벅임)을 동시에 잡음.
+const unsigned long ENC_MIN_INTERVAL_US = 2000;
+void IRAM_ATTR onEncoderL() {
+  unsigned long now = micros();
+  if (now - lastEncLMicros >= ENC_MIN_INTERVAL_US) { encoderLCount++; lastEncLMicros = now; }
+}
+void IRAM_ATTR onEncoderR() {
+  unsigned long now = micros();
+  if (now - lastEncRMicros >= ENC_MIN_INTERVAL_US) { encoderRCount++; lastEncRMicros = now; }
+}
 
 int lastMotorL = 0;
 int lastMotorR = 0;
