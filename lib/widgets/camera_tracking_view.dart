@@ -3,7 +3,7 @@ import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_mlkit_object_detection/google_mlkit_object_detection.dart';
+import 'package:google_mlkit_pose_detection/google_mlkit_pose_detection.dart';
 import '../providers/robot_provider.dart';
 
 class CameraTrackingView extends ConsumerStatefulWidget {
@@ -15,7 +15,7 @@ class CameraTrackingView extends ConsumerStatefulWidget {
 
 class _CameraTrackingViewState extends ConsumerState<CameraTrackingView> {
   CameraController? _cameraController;
-  ObjectDetector? _objectDetector;
+  PoseDetector? _poseDetector;
   // Model loaded state
   bool _isDetecting = false;
   List<Map<String, dynamic>> _detections = [];
@@ -96,20 +96,18 @@ class _CameraTrackingViewState extends ConsumerState<CameraTrackingView> {
     if (_isInitializingCamera) return;
     _isInitializingCamera = true;
 
-    // 1. Initialize Google ML Kit Object Detector
-    if (_objectDetector == null) {
+    // 1. Initialize Google ML Kit Pose Detector
+    if (_poseDetector == null) {
       try {
-        final options = ObjectDetectorOptions(
-          mode: DetectionMode.single,
-          classifyObjects: true,
-          multipleObjects: true,
+        final options = PoseDetectorOptions(
+          mode: PoseDetectionMode.single,
         );
-        _objectDetector = ObjectDetector(options: options);
-        debugPrint("Google ML Kit Object Detector initialized successfully!");
+        _poseDetector = PoseDetector(options: options);
+        debugPrint("Google ML Kit Pose Detector initialized successfully!");
       } catch (e) {
-        debugPrint("ML Kit initialization failed: $e");
+        debugPrint("ML Kit Pose Detector initialization failed: $e");
         _yoloLoadError = e.toString();
-        _objectDetector = null;
+        _poseDetector = null;
       }
     }
 
@@ -184,7 +182,7 @@ class _CameraTrackingViewState extends ConsumerState<CameraTrackingView> {
     final controlState = ref.read(controlProvider);
     if (!controlState.yoloTrackingEnabled ||
         _isDetecting ||
-        _objectDetector == null)
+        _poseDetector == null)
       return;
 
     final now = DateTime.now();
@@ -222,72 +220,75 @@ class _CameraTrackingViewState extends ConsumerState<CameraTrackingView> {
         ),
       );
 
-      final List<DetectedObject> detectedObjects = await _objectDetector!
+      final List<Pose> poses = await _poseDetector!
           .processImage(inputImage);
 
       if (!mounted) return;
 
       List<Map<String, dynamic>> parsedDetections = [];
-      for (var obj in detectedObjects) {
-        final rect = obj.boundingBox;
-
-        // Normalize coordinates to 0.0 - 1.0 (relative to image width/height)
-        final double xMin = (rect.left / image.width).clamp(0.0, 1.0);
-        final double yMin = (rect.top / image.height).clamp(0.0, 1.0);
-        final double xMax = (rect.right / image.width).clamp(0.0, 1.0);
-        final double yMax = (rect.bottom / image.height).clamp(0.0, 1.0);
-
-        bool isPerson = false;
-        String tag = 'object';
-        double score = 0.0;
-
-        if (obj.labels.isNotEmpty) {
-          final topLabel = obj.labels.first;
-          tag = topLabel.text.toLowerCase();
-          score = topLabel.confidence;
-          // In ML Kit default model, index 0 is Person
-          if (tag.contains('person') ||
-              tag.contains('human') ||
-              topLabel.index == 0) {
-            isPerson = true;
-            tag = 'person';
+      for (var pose in poses) {
+        double minX = double.infinity;
+        double minY = double.infinity;
+        double maxX = double.negativeInfinity;
+        double maxY = double.negativeInfinity;
+        
+        int validLandmarksCount = 0;
+        for (final landmark in pose.landmarks.values) {
+          if (landmark.likelihood > 0.5) {
+            if (landmark.x < minX) minX = landmark.x;
+            if (landmark.y < minY) minY = landmark.y;
+            if (landmark.x > maxX) maxX = landmark.x;
+            if (landmark.y > maxY) maxY = landmark.y;
+            validLandmarksCount++;
           }
         }
 
-        parsedDetections.add({
-          'box': [xMin, yMin, xMax, yMax],
-          'tag': tag,
-          'box_score': score,
-          'is_person': isPerson,
-        });
-      }
+        if (validLandmarksCount < 4) {
+          for (final landmark in pose.landmarks.values) {
+            if (landmark.likelihood > 0.2) {
+              if (landmark.x < minX) minX = landmark.x;
+              if (landmark.y < minY) minY = landmark.y;
+              if (landmark.x > maxX) maxX = landmark.x;
+              if (landmark.y > maxY) maxY = landmark.y;
+              validLandmarksCount++;
+            }
+          }
+        }
 
-      List<Map<String, dynamic>> targetCandidates = [];
-      bool isFallback = false;
+        if (validLandmarksCount > 0) {
+          // Normalize coordinates to 0.0 - 1.0 (relative to image width/height)
+          final double xMin = (minX / image.width).clamp(0.0, 1.0);
+          final double yMin = (minY / image.height).clamp(0.0, 1.0);
+          final double xMax = (maxX / image.width).clamp(0.0, 1.0);
+          final double yMax = (maxY / image.height).clamp(0.0, 1.0);
 
-      final persons = parsedDetections
-          .where((d) => d['tag'] == 'person' || d['is_person'] == true)
-          .toList();
-      if (persons.isNotEmpty) {
-        targetCandidates = persons;
-      } else if (parsedDetections.isNotEmpty) {
-        targetCandidates = parsedDetections;
-        isFallback = true;
+          double totalLikelihood = 0.0;
+          for (final landmark in pose.landmarks.values) {
+            totalLikelihood += landmark.likelihood;
+          }
+          double avgScore = pose.landmarks.isNotEmpty 
+              ? totalLikelihood / pose.landmarks.length 
+              : 0.0;
+
+          parsedDetections.add({
+            'box': [xMin, yMin, xMax, yMax],
+            'tag': 'person',
+            'box_score': avgScore,
+            'is_person': true,
+          });
+        }
       }
 
       Map<String, dynamic>? selectedPerson;
-      if (targetCandidates.isNotEmpty) {
-        targetCandidates.sort((a, b) {
+      if (parsedDetections.isNotEmpty) {
+        parsedDetections.sort((a, b) {
           final boxA = a['box'] as List;
           final areaA = (boxA[2] - boxA[0]) * (boxA[3] - boxA[1]);
           final boxB = b['box'] as List;
           final areaB = (boxB[2] - boxB[0]) * (boxB[3] - boxB[1]);
           return areaB.compareTo(areaA);
         });
-        selectedPerson = targetCandidates.first;
-        if (isFallback) {
-          selectedPerson['tag'] = 'target';
-        }
+        selectedPerson = parsedDetections.first;
       }
 
       // Log target locked/lost status changes to system console
@@ -298,9 +299,7 @@ class _CameraTrackingViewState extends ConsumerState<CameraTrackingView> {
             .read(systemLogsProvider.notifier)
             .addLog(
               targetFound
-                  ? (isFallback
-                        ? "Tracking generic target 🎯"
-                        : "Target person locked 🎯")
+                  ? "Target person locked 🎯"
                   : "Target person lost 🔎",
             );
       }
@@ -405,7 +404,7 @@ class _CameraTrackingViewState extends ConsumerState<CameraTrackingView> {
   void dispose() {
     _cameraController?.stopImageStream();
     _cameraController?.dispose();
-    _objectDetector?.close();
+    _poseDetector?.close();
     super.dispose();
   }
 
@@ -541,7 +540,7 @@ class _CameraTrackingViewState extends ConsumerState<CameraTrackingView> {
                         width: 6,
                         height: 6,
                         decoration: BoxDecoration(
-                          color: _objectDetector == null
+                          color: _poseDetector == null
                               ? Colors.amber
                               : Colors.red,
                           shape: BoxShape.circle,
@@ -549,11 +548,11 @@ class _CameraTrackingViewState extends ConsumerState<CameraTrackingView> {
                       ),
                       const SizedBox(width: 5),
                       Text(
-                        _objectDetector == null
+                        _poseDetector == null
                             ? (_yoloLoadError != null
                                   ? 'ML KIT ERR: $_yoloLoadError'
                                   : 'ML KIT UNAVAILABLE')
-                            : 'ML KIT OBJECT TRACKING',
+                            : 'ML KIT POSE TRACKING',
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 9,
