@@ -7,6 +7,7 @@
 #include <ArduinoOTA.h>
 #include <Preferences.h>
 
+#include "secrets.h"
 #include "webserver.h"
 #include "telnet.h"
 
@@ -16,8 +17,8 @@
 // 무선으로 펌웨어 업데이트(포트 3232, ArduinoOTA 기본값)를 할 수 있게 한다.
 // 이 WiFi가 꺼져 있거나 연결에 실패해도 BLE 조종에는 영향이 없다.
 // safari_linetrace_opt/ota_sta.h 에 있던 것과 동일한 와이파이 정보를 그대로 사용.
-const char* wifi_ssid = "REMOVED";
-const char* wifi_password = "REMOVED";
+const char* wifi_ssid = SECRET_WIFI_SSID;          // secrets.h
+const char* wifi_password = SECRET_WIFI_PASSWORD;  // secrets.h
 const char* ota_hostname = "OpenRoad-00";
 
 // ===== 고정 IP 설정 (사용자 IP 대역: 192.168.35.x) =====

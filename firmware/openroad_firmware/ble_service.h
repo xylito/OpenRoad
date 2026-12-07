@@ -27,7 +27,6 @@ void setMotorSpeed(int left, int right);
 void setLeds(bool leftOn, bool rightOn);
 void sendTelemetry(const String &line); // 아래에서 정의되지만, 콜백 클래스에서 먼저 사용하므로 전방 선언
 void broadcastState(); // 전방 선언
-extern void updateOled(); // oled_display.h 에 정의됨
 extern float lastOtaDurationSec; // openroad_firmware.ino 에 정의됨, 가장 최근 OTA 소요 시간(초)
 
 class OpenRoadServerCallbacks : public BLEServerCallbacks {
@@ -81,7 +80,6 @@ class OpenRoadRxCallbacks : public BLECharacteristicCallbacks {
       payload.trim();
       currentControlMode = payload;
       Serial.printf("|BLE| |MODE| %s\n", currentControlMode.c_str());
-      updateOled();
       broadcastState();
     } else if (value.startsWith("|AVOID|")) {
       String payload = value.substring(7);

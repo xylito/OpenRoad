@@ -129,11 +129,9 @@ void handleWebServer() {
       // 웹 대시보드 모드 전환: /mode?val={MANUAL,TILT,AUTO,YOLO}
       extern String currentControlMode;
       extern void broadcastState();
-      extern void updateOled();
       String modeVal = queryParamString(modeQuery, "val");
       if (modeVal.length() > 0) {
         currentControlMode = modeVal;
-        updateOled();
         broadcastState();
       }
       client.println("HTTP/1.1 200 OK");

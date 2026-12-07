@@ -7,6 +7,7 @@
 #include <ArduinoOTA.h>
 #include <Preferences.h>
 
+#include "secrets.h"
 #include "webserver.h"
 #include "telnet.h"
 
@@ -15,7 +16,7 @@
 // 대시보드(포트 80)/텔넷(포트 23)/무선 펌웨어 업데이트(포트 3232)를 사용할 수 있다.
 // 이 WiFi에 아무도 접속하지 않아도 BLE 조종에는 영향이 없다.
 const char* ap_ssid = "OpenRoad-Robot";     // WiFi 핫스팟 이름이자 기기 식별용 이름
-const char* ap_password = "REMOVED";   // 8자 이상. 비밀번호 없이 열려면 NULL 또는 ""
+const char* ap_password = SECRET_AP_PASSWORD;      // secrets.h (8자 이상. 비밀번호 없이 열려면 "")
 
 void setMotorSpeed(int left, int right); // openroad_firmware.ino 에 정의됨 (OTA 시작 시 안전 정지용)
 extern float lastOtaDurationSec; // openroad_firmware.ino 에 정의됨, 가장 최근 OTA 소요 시간(초)
